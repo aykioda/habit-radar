@@ -2,16 +2,6 @@
    HABIT RADAR — styles.css
 ═══════════════════════════════════════════════════════════════ */
 
-/* ── Theme tokens ───────────────────────────────────────────────
-   The brand accent (orange) is fixed across themes. The neutral chrome
-   uses explicit *layered* shades so bars, boxes, panels and tracks keep
-   their sense of depth (surface < surface-2 < track, lightest-on-top).
-   Defaults below are the original dark shades; `body.theme-light` remaps
-   them to a matching light set. Text/border tokens follow Obsidian's own
-   variables (with fallbacks) so they always read against the active theme.
-   Defined on `body` (with an --hr- prefix so nothing collides) so the
-   fixed-position XP toasts appended to <body> pick the tokens up too.
-   To retheme the accent, change --hr-accent and --hr-accent-rgb here. */
 body {
   --hr-accent:        #f7821c;
   --hr-accent-2:      #ffb347;
@@ -19,11 +9,8 @@ body {
   --hr-accent-rgb:    247, 130, 28;
   --hr-danger:        #e05050;
   --hr-warn:          #f0a050;
-  --hr-on-accent:     #1a1b21;   /* dark text sitting on an orange fill */
-
-  /* Card/surface shades derive from the active Obsidian background but sit a
-     touch darker than it, so cards read as slightly recessed panels in any
-     theme. --hr-surface is the card background; -2 and track step darker. */
+  --hr-on-accent:     #1a1b21;
+   
   --hr-surface:       color-mix(in srgb, var(--background-primary, #1e1f26) 90%, #000);
   --hr-surface-2:     color-mix(in srgb, var(--background-primary, #272830) 82%, #000);
   --hr-track:         color-mix(in srgb, var(--background-primary, #32333d) 70%, #000);
@@ -38,9 +25,6 @@ body {
   --hr-cooldown-border: rgba(150, 110, 240, .28);
 }
 
-/* Light theme: same idea — darken the (white) page background slightly for
-   card depth. In light mode "darker" means light grey rather than near-black,
-   so use a smaller black mix. */
 body.theme-light {
   --hr-surface:       color-mix(in srgb, var(--background-primary, #ffffff) 96%, #000);
   --hr-surface-2:     color-mix(in srgb, var(--background-primary, #f0f1f4) 91%, #000);
