@@ -17,6 +17,7 @@ const MISSED_DAYS_CAP      = 90;
 const BASE_XP               = 1;
 const STREAK_BONUS_PER_DAY  = 0.03;
 const STREAK_BONUS_CAP_DAYS = 100;
+const CHAIN_BONUS_PER_LINK  = 0.05; // +5% XP per prior sub-habit a chain link required
 
 // Completion history is packed into a bitmap (1 bit/day) for calendar
 // display only; streak math never reads it.
@@ -32,21 +33,16 @@ const DEFAULT_SETTINGS = {
   habitFolder:   'habits/(00) base',
   cooldownStart: '22:30',
   cooldownEnd:   '05:30',
-  // Spaced Repetition integration: when all of today's SR reviews are
-  // cleared (due notes + due flashcards reach 0, having been > 0 earlier),
-  // auto-check a sub-habit. srSubHabit is a sub-habit name or 1-based index
-  // ('' = first sub-habit). Disabled unless srEnabled and srHabit are set.
-  srEnabled:  false,
-  srHabit:    '',
-  srSubHabit: '',
-  // Water-bonus: if today's daily note's `waterProperty` frontmatter value is
-  // >= waterThreshold, every check-in earns double XP. Daily note path is
+  // Water bonus: continuous, not a threshold. Bonus multiplier is
+  // 1 + (water / waterScale), capped at waterCapMult so a data-entry typo
+  // can't blow up the multiplier. Daily note path is
   // dailyNoteFolder + today's date in dailyNoteFormat.
   waterEnabled:    false,
   dailyNoteFolder: '',
   dailyNoteFormat: 'YYYY-MM-DD',
   waterProperty:   'water',
-  waterThreshold:  2000,
+  waterScale:      1000,
+  waterCapMult:    4,
   // Non-negotiables: up to 3 sub-habits (stored as "habitPath::slotIndex").
   // If any is still incomplete 1h after cooldown starts, that day's earned XP
   // is wiped from every habit.
@@ -59,9 +55,6 @@ const DEFAULT_SETTINGS = {
   flexStart: '',
   flexEnd:   '',
 };
-
-// Plugin id of the community "Spaced Repetition" plugin (st3v3nmw).
-const SR_PLUGIN_ID = 'obsidian-spaced-repetition';
 
 /* ── Required frontmatter fields auto-added on load ─────────── */
 // Any missing key gets the corresponding default written back to the file.
@@ -90,11 +83,12 @@ function isValidTime(str) {
   return h >= 0 && h <= 23 && m >= 0 && m <= 59;
 }
 
-// Canonicalize a sub-habit time to 'any' | 'HH:MM' | 'HH:MM-HH:MM'.
+// Canonicalize a sub-habit time to 'any' | 'chain' | 'HH:MM' | 'HH:MM-HH:MM'.
 const padTime = t => { const [h, m] = t.split(':'); return `${h.padStart(2, '0')}:${m}`; };
 function normalizeSlotTime(raw) {
   const s = String(raw ?? '').trim().toLowerCase();
   if (s === '' || s === 'any') return 'any';
+  if (s === 'chain') return 'chain';
   if (s.includes('-')) {
     const [a, b] = s.split('-').map(x => x.trim());
     return `${padTime(a)}-${padTime(b)}`;
@@ -104,14 +98,14 @@ function normalizeSlotTime(raw) {
 // Returns an error string if the time is invalid, else null.
 function validateSlotTime(raw) {
   const s = String(raw ?? '').trim().toLowerCase();
-  if (s === '' || s === 'any') return null;
+  if (s === '' || s === 'any' || s === 'chain') return null;
   if (s.includes('-')) {
     const parts = s.split('-').map(x => x.trim());
     if (parts.length !== 2 || !isValidTime(parts[0]) || !isValidTime(parts[1])) return 'Use HH:MM-HH:MM';
     if (padTime(parts[0]) >= padTime(parts[1])) return 'Start must be before end';
     return null;
   }
-  return isValidTime(s) ? null : 'Use HH:MM, a range, or "any"';
+  return isValidTime(s) ? null : 'Use HH:MM, a range, "any", or "chain"';
 }
 
 /* ── XP engine ──────────────────────────────────────────────── */
@@ -382,18 +376,47 @@ function isFlexModeActive(settings) {
   return today >= flexStart && today <= flexEnd;
 }
 
+// Chain gating: a 'chain' slot is locked until every sub-habit listed
+// before it (any type, by editor order) is done today. Independent of
+// cooldown/time-of-day entirely — a released chain link is always
+// checkable regardless of the hour.
+function isChainUnlocked(h, slotIdx, doneSlotsSet) {
+  for (let i = 0; i < slotIdx; i++) {
+    const prior = h.slots[i];
+    if (!prior) continue;
+    const key = prior.raw ?? `${prior.type}${i}`;
+    if (!doneSlotsSet.has(key)) return false;
+  }
+  return true;
+}
+
+// Single entry point for "can this specific slot be pressed right now".
+// Chain gating is checked first and unconditionally (never routed through
+// cooldown logic); everything else falls through to the existing
+// habit-level (timeless) or per-slot (timed) rules.
+function fullSlotGate(h, slot, slotIdx, doneSlotsSet, settings) {
+  if (slot.type === 'chain' && !isChainUnlocked(h, slotIdx, doneSlotsSet)) {
+    return { allowed: false, penalty: false, locked: true };
+  }
+  if (h.timeless) {
+    const gate = habitInteractable(h, settings);
+    return { allowed: gate.allowed, penalty: false, locked: false };
+  }
+  return slotInteractability(slot, h, settings);
+}
+
 function slotInteractability(slot, h, settings) {
   if (!isInCooldown(settings)) {
-    // Normal daytime behaviour: any slot can be logged; a timed slot logged
-    // outside its window just forgoes the streak bonus, unless Flex Mode
-    // is active.
-    if (slot.type === 'any') return { allowed: true, penalty: false };
+    // Normal daytime behaviour: any/chain slots can always be logged (once
+    // unlocked); a timed slot logged outside its window just forgoes the
+    // streak bonus, unless Flex Mode is active.
+    if (slot.type === 'any' || slot.type === 'chain') return { allowed: true, penalty: false };
     const inWindow = getSlotState(slot).state === 'active' || isFlexModeActive(settings);
     return { allowed: true, penalty: !inWindow };
   }
   // During cooldown: only this slot's own cooldown overlap matters.
-  // All-day slots never overlap the window, so they're locked.
-  if (slot.type === 'any') return { allowed: false, penalty: false };
+  // All-day/chain slots never overlap the window, so they're locked.
+  if (slot.type === 'any' || slot.type === 'chain') return { allowed: false, penalty: false };
   if (slotOverlapsCooldown(slot, settings)) return { allowed: true, penalty: false };
   return { allowed: false, penalty: false };
 }
@@ -415,6 +438,7 @@ function parseSlots(fm) {
   const slots = ptArr.map((entry, i) => {
     const s = String(entry), name = sub[i] ?? '', m = meta(i);
     if (s === 'any') return { type: 'any', name, ...m };
+    if (s === 'chain') return { type: 'chain', name, ...m };
     if (/^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/.test(s)) {
       const [startStr, endStr] = s.split('-');
       return { type: 'range', raw: s, startStr, endStr, name, ...m };
@@ -422,7 +446,9 @@ function parseSlots(fm) {
     if (/^\d{1,2}:\d{2}$/.test(s)) return { type: 'point', raw: s, name, ...m };
     return { type: 'any', name, ...m };
   });
-  return { timeless: slots.every(s => s.type === 'any'), slots, timesPerDay: slots.length };
+  // A habit is "timeless" (no clock-based schedule) if it has no point/range
+  // slots — 'any' and 'chain' slots have no time of their own.
+  return { timeless: slots.every(s => s.type === 'any' || s.type === 'chain'), slots, timesPerDay: slots.length };
 }
 
 // Sub-habit action: 'url:…' | 'note:LinkText' | 'cmd:command-id' | '' (none).
@@ -963,59 +989,19 @@ class HabitSettingsTab extends PluginSettingTab {
       }, 600);
     };
 
-    containerEl.createEl('h3', { text: 'Spaced Repetition' });
-    const srInstalled = !!this.app.plugins?.plugins?.[SR_PLUGIN_ID];
-    containerEl.createEl('p', {
-      text: srInstalled
-        ? 'When all of today\'s SR reviews (due notes + flashcards) are cleared, a sub-habit is auto-checked once per day.'
-        : '⚠ The "Spaced Repetition" community plugin doesn\'t appear to be installed/enabled — this hook stays dormant until it is.',
-      attr: { style: `color:var(--text-muted);font-size:12px;margin:.2em 0 .6em;` },
-    });
-
-    new Setting(containerEl)
-      .setName('Auto-check on reviews cleared')
-      .setDesc('Enable the Spaced Repetition → habit hook.')
-      .addToggle(t => t.setValue(this.plugin.settings.srEnabled)
-        .onChange(async v => { this.plugin.settings.srEnabled = v; await this.plugin.saveSettings(); }));
-
-    new Setting(containerEl)
-      .setName('Habit to check in')
-      .setDesc('Name (or filename) of the habit to auto-check when reviews are done.')
-      .addText(t => t.setPlaceholder('e.g. Study').setValue(this.plugin.settings.srHabit)
-        .onChange(v => {
-          clearTimeout(this._srHabitTimer);
-          this._srHabitTimer = setTimeout(async () => {
-            this.plugin.settings.srHabit = v.trim();
-            await this.plugin.saveSettings();
-          }, 600);
-        }));
-
-    new Setting(containerEl)
-      .setName('Sub-habit')
-      .setDesc('Which sub-habit to check: a sub-habit name, a 1-based number, or blank for the first.')
-      .addText(t => t.setPlaceholder('blank = first').setValue(this.plugin.settings.srSubHabit)
-        .onChange(v => {
-          clearTimeout(this._srSubTimer);
-          this._srSubTimer = setTimeout(async () => {
-            this.plugin.settings.srSubHabit = v.trim();
-            await this.plugin.saveSettings();
-          }, 600);
-        }));
-
     // ── Water bonus ──
     containerEl.createEl('h3', { text: 'Water bonus' });
     containerEl.createEl('p', {
-      text: "When today's daily note has water ≥ the threshold, every check-in earns double XP.",
+      text: "Bonus XP scales continuously with today's water: 1 + (water ÷ scale), capped at the multiplier below.",
       attr: { style: 'color:var(--text-muted);font-size:12px;margin:.2em 0 .6em;' },
     });
-    const textSetting = (name, desc, key, placeholder) => new Setting(containerEl)
+    const textSetting = (name, desc, key, placeholder, numeric) => new Setting(containerEl)
       .setName(name).setDesc(desc)
       .addText(t => t.setPlaceholder(placeholder || '').setValue(String(this.plugin.settings[key] ?? ''))
         .onChange(v => {
           clearTimeout(this['_t_' + key]);
           this['_t_' + key] = setTimeout(async () => {
-            const num = key === 'waterThreshold' ? (parseFloat(v) || 0) : v.trim();
-            this.plugin.settings[key] = num;
+            this.plugin.settings[key] = numeric ? (parseFloat(v) || 0) : v.trim();
             await this.plugin.saveSettings();
           }, 600);
         }));
@@ -1027,7 +1013,8 @@ class HabitSettingsTab extends PluginSettingTab {
     textSetting('Daily note folder', 'Folder containing daily notes (blank = vault root).', 'dailyNoteFolder', 'e.g. Journal/Daily');
     textSetting('Daily note format', 'moment date format of the note filename.', 'dailyNoteFormat', 'YYYY-MM-DD');
     textSetting('Water property', 'Frontmatter property holding the water amount.', 'waterProperty', 'water');
-    textSetting('Water threshold', 'Double XP once water reaches this value.', 'waterThreshold', '2000');
+    textSetting('Water scale', 'This much water = +100% XP (e.g. 1000ml).', 'waterScale', '1000', true);
+    textSetting('Max multiplier', 'Bonus can never exceed this multiplier, e.g. 4 = ×4 XP max.', 'waterCapMult', '4', true);
 
     // ── Non-negotiables ──
     containerEl.createEl('h3', { text: 'Non-negotiables' });
@@ -1069,8 +1056,10 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
     const key    = slot.raw ?? `${slot.type}${i}`;
     const isDone = doneSlots.has(key);
     const name   = slot.name || slot.raw || `Part ${i+1}`;
+    const locked = slot.type === 'chain' && !isDone && !isChainUnlocked(h, i, doneSlots);
 
-    const chip   = wrap.createEl('div', { cls: 'habit-subchip habit-xp-toast-host' + (isDone ? ' subchip-done' : '') });
+    const chip   = wrap.createEl('div', { cls: 'habit-subchip habit-xp-toast-host'
+      + (isDone ? ' subchip-done' : '') + (locked ? ' subchip-locked' : '') });
     const nameEl = chip.createEl('span', { cls: 'subchip-name', text: name });
     if (slot.action && opts.app) {
       nameEl.addClass('subchip-action');
@@ -1079,6 +1068,8 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
     }
     if (isDone) {
       chip.createEl('span', { cls: 'subchip-check', text: '✓' });
+    } else if (locked) {
+      chip.createEl('span', { cls: 'subchip-lock', text: '🔒' });
     } else if (onSegPress && !allDone) {
       const btn = chip.createEl('button', { cls: 'subchip-btn', text: opts.penalty ? '±' : '+' });
       btn.onclick = e => { e.stopPropagation(); onSegPress(i, btn, e, chip); };
@@ -1281,13 +1272,14 @@ class HabitDashboardView extends ItemView {
     right.createEl('div', { cls: 'hsb-monthly-bg' })
       .createEl('div', { cls: 'hsb-monthly-fill', attr: { style: `width:${(monthly.xp/monthly.xpNeeded*100).toFixed(1)}%` } });
 
-    // Water bonus progress: shows today's water vs threshold; when reached,
-    // every check-in earns double XP.
+    // Water bonus progress: shows today's water and the current continuous
+    // multiplier (1 + water/scale, capped).
     const water = this.plugin._waterStatus();
     if (this.plugin.settings.waterEnabled) {
-      const pct = water.threshold > 0 ? Math.min((water.value ?? 0) / water.threshold, 1) : 0;
+      const capMult = this.plugin.settings.waterCapMult || 4;
+      const pct = Math.min((water.mult - 1) / (capMult - 1 || 1), 1);
       right.createEl('div', { cls: 'hsb-water-label' + (water.active ? ' hsb-water-on' : ''),
-        text: `💧 ${water.value ?? 0} / ${water.threshold}${water.active ? '  ×2 XP' : ''}` });
+        text: `💧 ${water.value ?? 0}${water.active ? `  ×${water.mult.toFixed(2)} XP` : ''}` });
       right.createEl('div', { cls: 'hsb-water-bg' })
         .createEl('div', { cls: 'hsb-water-fill', attr: { style: `width:${(pct*100).toFixed(1)}%` } });
     }
@@ -1309,7 +1301,8 @@ class HabitDashboardView extends ItemView {
   // active/soon timed slots, and for every entry on iOS (shaded when not due
   // right now) so nothing there relies on hover state.
   _buildStaticCard(container, h, liveState, doneSlots, opts = {}) {
-    const { shaded, windDown, slotLabel, displayPenalty, interactFn } = opts;
+    const { shaded, windDown, slotLabel, displayPenalty } = opts;
+    const s = this.plugin.settings;
     const card  = container.createEl('div', { cls: 'habit-card' + (shaded ? ' habit-card-shaded' : '') });
     const inner = card.createEl('div', { cls: 'habit-card-inner' });
 
@@ -1317,18 +1310,19 @@ class HabitDashboardView extends ItemView {
     const reRenderInfo = () => {
       infoEl?.remove();
       infoEl = buildInfoPanel(h, liveState, doneSlots,
-        interactFn ? async (slotIdx, segEl, e, host) => {
+        async (slotIdx, segEl, e, host) => {
           const slot = h.slots[slotIdx];
-          const { allowed, penalty } = interactFn(slot);
+          const { allowed, penalty } = fullSlotGate(h, slot, slotIdx, doneSlots, s);
           if (!allowed) return;
           const key = slot?.raw ?? `${slot?.type ?? 'any'}${slotIdx}`;
           if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
           const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
           if (willFinish) this._animating = true;
-          await this._press(h, liveState, segEl, e, host, penalty);
+          const chainMult = slot?.type === 'chain' ? 1 + slotIdx * CHAIN_BONUS_PER_LINK : 1;
+          await this._press(h, liveState, segEl, e, host, penalty, chainMult);
           reRenderInfo();
           if (willFinish) animateCardDone(card, () => { this._animating = false; card.remove(); });
-        } : null,
+        },
         { app: this.app, windDown, slotLabel, penalty: displayPenalty });
       inner.appendChild(infoEl);
     };
@@ -1343,7 +1337,6 @@ class HabitDashboardView extends ItemView {
     if (Platform.isIosApp) {
       this._buildStaticCard(container, h, liveState, new Set(liveState.slotsDoneToday), {
         shaded: h.doneToday,
-        interactFn: () => habitInteractable(h, s),
       });
       return;
     }
@@ -1369,10 +1362,11 @@ class HabitDashboardView extends ItemView {
 
     const renderCompact = () => {
       compactEl.empty();
-      const { allowed } = habitInteractable(h, s);
+      const doneSlots = new Set(liveState.slotsDoneToday);
+      const gate = fullSlotGate(h, h.slots[0] ?? { type: 'any' }, 0, doneSlots, s);
       compactEl.appendChild(buildCompactRow(h, liveState, {
         onLabel: () => openHabitFile(this.app, h.file),
-        onPill: allowed ? async (segEl, e, host) => {
+        onPill: gate.allowed ? async (segEl, e, host) => {
           await this._press(h, liveState, segEl, e, host, false);
           renderCompact();
           if (liveState.slotsDoneToday.length >= h.timesPerDay && expanded) collapse();
@@ -1389,22 +1383,25 @@ class HabitDashboardView extends ItemView {
       const reRenderInfo = () => {
         infoEl?.remove();
         const doneSlots = new Set(liveState.slotsDoneToday);
-        const { allowed } = habitInteractable(h, s);
 
         infoEl = buildInfoPanel(h, liveState, doneSlots,
-          allowed ? async (slotIdx, segEl, e, host) => {
-            const key = `any${slotIdx}`;
+          async (slotIdx, segEl, e, host) => {
+            const slot = h.slots[slotIdx] ?? { type: 'any' };
+            const gate = fullSlotGate(h, slot, slotIdx, doneSlots, s);
+            if (!gate.allowed) return;
+            const key = slot.raw ?? `${slot.type}${slotIdx}`;
             if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
             const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
             // Set the animating guard BEFORE awaiting the press so the file-write's
             // modify event (which schedules a 400ms refresh) can never land mid-animation.
             if (willFinish) this._animating = true;
-            await this._press(h, liveState, segEl, e, host, false);
+            const chainMult = slot.type === 'chain' ? 1 + slotIdx * CHAIN_BONUS_PER_LINK : 1;
+            await this._press(h, liveState, segEl, e, host, false, chainMult);
             reRenderInfo(); renderCompact();
             if (willFinish) {
               animateCardDone(card, () => { this._animating = false; collapse(); renderCompact(); });
             }
-          } : null,
+          },
           { app: this.app });
         inner.appendChild(infoEl);
       };
@@ -1440,7 +1437,10 @@ class HabitDashboardView extends ItemView {
     const items = timed.map(h => {
       const liveState = makeLiveState(h);
       const doneSlots  = new Set(liveState.slotsDoneToday);
-      const timedSlots = h.slots.filter(sl => sl.type !== 'any');
+      // Only real clock-time slots drive the timeline's state classification;
+      // 'any' and 'chain' slots have no time of their own and are handled
+      // purely through fullSlotGate/chip rendering instead.
+      const timedSlots = h.slots.filter(sl => sl.type === 'point' || sl.type === 'range');
       const windDown   = isWindDown(h, s);
 
       const activeSlot = timedSlots.find(sl => getSlotState(sl).state === 'active' && !doneSlots.has(sl.raw));
@@ -1471,17 +1471,16 @@ class HabitDashboardView extends ItemView {
     const activeOrSoon = state === 'active' || state === 'soon';
     const dimmed     = state === 'all-done' || state === 'done-partial' || state === 'later';
     const offWindow  = state === 'off-window';
-    const interactFn = slot => slotInteractability(slot ?? { type: 'any' }, h, s);
     const slotToComplete = activeSlot ?? soonSlot;
     const slotLabel = slotToComplete
       ? (getSlotState(slotToComplete).minsUntilStart <= 0 ? slotToComplete.raw : `next: ${slotToComplete.raw}`)
       : null;
 
     if (activeOrSoon) {
-      this._buildStaticCard(container, h, liveState, doneSlots, { interactFn, slotLabel, windDown });
+      this._buildStaticCard(container, h, liveState, doneSlots, { slotLabel, windDown });
     } else if (offWindow) {
       if (Platform.isIosApp) {
-        this._buildStaticCard(container, h, liveState, doneSlots, { shaded: true, displayPenalty: !isFlexModeActive(s), windDown, interactFn });
+        this._buildStaticCard(container, h, liveState, doneSlots, { shaded: true, displayPenalty: !isFlexModeActive(s), windDown });
       } else {
         // Past its planned time and still incomplete: compact row that
         // expands on hover into the full info panel for quick action.
@@ -1506,19 +1505,21 @@ class HabitDashboardView extends ItemView {
     const compactEl = wrapper.createEl('div', { cls: 'habit-timeless-compact-wrap' });
     const expandEl  = wrapper.createEl('div', { cls: 'habit-timeless-expand-wrap' });
 
-    const nextUndone = () => h.slots.find(sl => !doneSlots.has(sl.raw ?? `${sl.type}`));
+    const nextUndoneIdx = () => h.slots.findIndex((sl, i) => !doneSlots.has(sl.raw ?? `${sl.type}${i}`));
 
     const renderCompact = () => {
       compactEl.empty();
       compactEl.appendChild(buildCompactRow(h, liveState, {
         onLabel: () => openHabitFile(this.app, h.file),
         onPill: habitAllowed ? async (segEl, e, host) => {
-          const slot = nextUndone();
-          const key  = slot?.raw ?? `${slot?.type ?? 'any'}${liveState.slotsDoneToday.length}`;
-          const { allowed, penalty } = slotInteractability(slot ?? { type:'any' }, h, s);
+          const idx  = nextUndoneIdx();
+          const slot = h.slots[idx] ?? { type:'any' };
+          const key  = slot.raw ?? `${slot.type}${idx}`;
+          const { allowed, penalty } = fullSlotGate(h, slot, idx, doneSlots, s);
           if (!allowed) return;
           if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
-          await this._press(h, liveState, segEl, e, host, penalty);
+          const chainMult = slot.type === 'chain' ? 1 + idx * CHAIN_BONUS_PER_LINK : 1;
+          await this._press(h, liveState, segEl, e, host, penalty, chainMult);
           renderCompact();
         } : null,
       }));
@@ -1533,14 +1534,15 @@ class HabitDashboardView extends ItemView {
         infoEl?.remove();
         infoEl = buildInfoPanel(h, liveState, doneSlots,
           habitAllowed ? async (slotIdx, segEl, e, host) => {
-            const slot = h.slots[slotIdx];
-            const key  = slot?.raw ?? `${slot?.type ?? 'any'}${slotIdx}`;
-            const { allowed, penalty } = slotInteractability(slot ?? { type:'any' }, h, s);
+            const slot = h.slots[slotIdx] ?? { type:'any' };
+            const key  = slot.raw ?? `${slot.type}${slotIdx}`;
+            const { allowed, penalty } = fullSlotGate(h, slot, slotIdx, doneSlots, s);
             if (!allowed) return;
             if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
             const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
             if (willFinish) this._animating = true;
-            await this._press(h, liveState, segEl, e, host, penalty);
+            const chainMult = slot.type === 'chain' ? 1 + slotIdx * CHAIN_BONUS_PER_LINK : 1;
+            await this._press(h, liveState, segEl, e, host, penalty, chainMult);
             reRenderInfo(); renderCompact();
             if (willFinish) animateCardDone(card, () => { this._animating = false; collapse(); renderCompact(); });
           } : null,
@@ -1554,11 +1556,11 @@ class HabitDashboardView extends ItemView {
     wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded);
   }
 
-  async _press(h, liveState, segEl, e, host, penalty = false) {
+  async _press(h, liveState, segEl, e, host, penalty = false, extraMult = 1) {
     if (this._pressingMap.get(h.file.path)) return;
     this._pressingMap.set(h.file.path, true);
     try {
-      const { earned } = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier());
+      const { earned } = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier() * extraMult);
       spawnXPToast(host ?? segEl, `+${Math.round(earned)} XP`, 'var(--hr-accent)', this);
       spawnPulse(e.clientX, e.clientY);
 
@@ -1770,56 +1772,88 @@ class CommandSuggestModal extends FuzzySuggestModal {
   onChooseItem(c) { this.onPick(c); }
 }
 
-class SubHabitEditorModal extends Modal {
-  constructor(app, plugin, file, onSaved) {
+// Displays every habit's sub-habit editor in one modal, each in its own
+// collapsible section with its own independent Save (so editing one habit
+// never risks another's unsaved state).
+class AllHabitsEditorModal extends Modal {
+  constructor(app, plugin, files, onSaved) {
     super(app);
     this.plugin = plugin;
-    this.file = file;
+    this.files  = files;
     this.onSaved = onSaved;
   }
 
   onOpen() {
+    this.titleEl.setText('Edit sub-habits');
+    this.modalEl.addClass('habit-subedit-modal');
+    this.modalEl.addClass('habit-subedit-modal-all');
+    const { contentEl } = this;
+    contentEl.empty();
+    this.sectionsEl = contentEl.createEl('div', { cls: 'habit-subedit-sections' });
+    this.files.forEach((file, i) => this._buildSection(file, i === 0));
+  }
+
+  _buildSection(file, openByDefault) {
+    const fm = { ...(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) };
+    const title = fm.title || file.basename;
+
+    const details = this.sectionsEl.createEl('details', { cls: 'habit-subedit-section' });
+    if (openByDefault) details.setAttribute('open', '');
+    const summary = details.createEl('summary', { text: `${fm.icon || '❓'} ${title}` });
+    const body = details.createEl('div', { cls: 'habit-subedit-section-body' });
+
+    new SubHabitEditor(this.app, this.plugin, file, body, () => this.onSaved?.()).mount();
+  }
+
+  onClose() { this.contentEl.empty(); }
+}
+
+// The row-editing UI itself, extracted so it can mount either inside its own
+// modal (single habit) or inside a collapsible section (all habits).
+class SubHabitEditor {
+  constructor(app, plugin, file, containerEl, onSaved) {
+    this.app = app;
+    this.plugin = plugin;
+    this.file = file;
+    this.containerEl = containerEl;
+    this.onSaved = onSaved;
+  }
+
+  mount() {
     const fm = { ...(this.app.metadataCache.getFileCache(this.file)?.frontmatter ?? {}) };
     const { slots } = parseSlots(fm);
-    // Snapshot for the completion remap on save.
     this.oldSlots = slots;
     this.oldSlotsDone = Array.isArray(fm.slotsDoneToday) ? fm.slotsDoneToday : [];
     this.oldTimesTodayDate = fm.timesTodayDate ?? null;
 
-    // Editor rows carry their origin slot index so save can remap ticks.
     this.rows = slots.map((s, i) => {
       const ai = String(s.action || '').indexOf(':');
       return {
         origin: i,
         name: s.name || '',
-        time: s.type === 'any' ? 'any' : (s.raw || 'any'),
+        time: s.type === 'point' || s.type === 'range' ? s.raw : s.type,
         actionType:  ai < 0 ? 'none' : String(s.action).slice(0, ai),
         actionValue: ai < 0 ? ''     : String(s.action).slice(ai + 1),
       };
     });
 
-    this.titleEl.setText(`Sub-habits · ${fm.title || this.file.basename}`);
-    this.modalEl.addClass('habit-subedit-modal');
     this.render();
   }
 
   render() {
-    const { contentEl } = this;
-    contentEl.empty();
+    this.containerEl.empty();
 
-    const list = contentEl.createEl('div', { cls: 'habit-subedit-list' });
+    const list = this.containerEl.createEl('div', { cls: 'habit-subedit-list' });
     this.rows.forEach((row, i) => this.renderRow(list, row, i));
 
-    const controls = contentEl.createEl('div', { cls: 'habit-subedit-controls' });
+    const controls = this.containerEl.createEl('div', { cls: 'habit-subedit-controls' });
     const addBtn = controls.createEl('button', { text: '+ Add sub-habit' });
     addBtn.onclick = () => {
       this.rows.push({ origin: null, name: '', time: 'any' });
       this.render();
     };
 
-    const footer = contentEl.createEl('div', { cls: 'habit-subedit-footer' });
-    const cancel = footer.createEl('button', { text: 'Cancel' });
-    cancel.onclick = () => this.close();
+    const footer = this.containerEl.createEl('div', { cls: 'habit-subedit-footer' });
     this.saveBtn = footer.createEl('button', { text: 'Save', cls: 'mod-cta' });
     this.saveBtn.onclick = () => this.save();
 
@@ -1844,7 +1878,7 @@ class SubHabitEditorModal extends Modal {
     name.value = row.name;
     name.oninput = () => { row.name = name.value; };
 
-    const time = top.createEl('input', { cls: 'habit-subedit-time', attr: { type: 'text', placeholder: 'any / 07:30 / 07:00-08:00' } });
+    const time = top.createEl('input', { cls: 'habit-subedit-time', attr: { type: 'text', placeholder: 'any / chain / 07:30 / 07:00-08:00' } });
     time.value = row.time;
 
     const del = top.createEl('button', { cls: 'habit-subedit-del', text: '✕' });
@@ -1859,6 +1893,10 @@ class SubHabitEditorModal extends Modal {
       time.toggleClass('habit-subedit-invalid', !!msg);
       this.refreshValidity();
     };
+    if (row.time.trim().toLowerCase() === 'chain') {
+      el.createEl('div', { cls: 'habit-subedit-hint',
+        text: '🔗 Locked until every sub-habit above it is done today.' });
+    }
 
     // Click-action: open a URL, an internal note, or run a command.
     const actRow = el.createEl('div', { cls: 'habit-subedit-action' });
@@ -1908,10 +1946,8 @@ class SubHabitEditorModal extends Modal {
     if (this.rows.some(r => validateSlotTime(r.time) !== null)) return;
     const ok = await this.plugin.saveSubHabits(
       this.file, this.rows, this.oldSlots, this.oldSlotsDone, this.oldTimesTodayDate);
-    if (ok) { new Notice('Sub-habits saved'); this.onSaved?.(); this.close(); }
+    if (ok) { new Notice(`Sub-habits saved: ${this.file.basename}`); this.onSaved?.(); }
   }
-
-  onClose() { this.contentEl.empty(); }
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1939,16 +1975,17 @@ class HabitRadarPlugin extends Plugin {
     this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
     this.addRibbonIcon('layout-dashboard', 'Open Habit Dashboard', () => this._openDashboard());
     this.addCommand({ id: 'open-habit-dashboard', name: 'Open Habit Dashboard', callback: () => this._openDashboard() });
-    this.addCommand({ id: 'edit-sub-habits', name: 'Edit sub-habits', callback: () => this._editSubHabits() });
+    this.addCommand({ id: 'edit-sub-habits', name: 'Edit sub-habits (all habits)', callback: () => this._editSubHabits() });
     this.addSettingTab(new HabitSettingsTab(this.app, this));
 
-    // obsidian://habit-radar?habit=<name>[&open=1] → check in first sub-habit
-    // (optionally reveal dashboard); no habit param → just open dashboard.
+    // obsidian://habit-radar?habit=<name>[&sub=<name-or-1-based-index>][&open=1]
+    // → check in one sub-habit (first, unless &sub= names another) and
+    // optionally reveal the dashboard; no habit param → just open dashboard.
     this._widgetGuard = new Set();
     this.registerObsidianProtocolHandler('habit-radar', async (params) => {
       const wantOpen = params.open === '1' || params.open === 'true' || params.action === 'open';
       if (params.habit) {
-        await this.checkinFirstSubHabit(params.habit);
+        await this.checkinSubHabit(params.habit, params.sub);
         if (wantOpen) await this._openDashboard();
       } else {
         await this._openDashboard();
@@ -1957,7 +1994,6 @@ class HabitRadarPlugin extends Plugin {
     this.registerMarkdownCodeBlockProcessor('habit-stats', (source, el, ctx) =>
       this._renderStatsBlock(source, el, ctx));
 
-    this._setupSpacedRepetition();
     this._setupNonNegotiables();
   }
 
@@ -1969,14 +2005,14 @@ class HabitRadarPlugin extends Plugin {
     const isLegacyFlat = raw.settings === undefined && raw.backups === undefined;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, isLegacyFlat ? raw : (raw.settings ?? {}));
     this.habitBackups = raw.backups ?? {};
-    this.srState = raw.srState ?? { lastFired: null };
+    this.runState = raw.srState ?? raw.runState ?? {};
     this.applyTimezone();
   }
   applyTimezone() {
     const v = parseFloat(this.settings.tzOffset);
     TZ_OFFSET_MIN = Number.isFinite(v) ? Math.round(v * 60) : null;
   }
-  async _saveAll() { await this.saveData({ settings: this.settings, backups: this.habitBackups, srState: this.srState }); }
+  async _saveAll() { await this.saveData({ settings: this.settings, backups: this.habitBackups, runState: this.runState }); }
   async saveSettings() { this.applyTimezone(); await this._saveAll(); }
 
   async saveHabitBackup(path, snapshot) {
@@ -2005,7 +2041,8 @@ class HabitRadarPlugin extends Plugin {
   }
 
   // Headless check-in of one sub-habit by name. selector: '' = first,
-  // a 1-based number, or a slot name. Bypasses the cooldown lock.
+  // a 1-based number, or a slot name. Bypasses the cooldown lock, but not
+  // chain-gating — an external caller can't skip ahead in a chain either.
   async checkinFirstSubHabit(query) { return this.checkinSubHabit(query); }
 
   async checkinSubHabit(query, selector) {
@@ -2044,9 +2081,14 @@ class HabitRadarPlugin extends Plugin {
         new Notice(`${h.icon} ${h.label} — already done today`);
         return false;
       }
+      if (slot.type === 'chain' && !isChainUnlocked(h, idx, new Set(liveState.slotsDoneToday))) {
+        new Notice(`${h.icon} ${h.label} · ${slot.name || 'this sub-habit'} is locked until earlier sub-habits are done.`);
+        return false;
+      }
       liveState.slotsDoneToday.push(key);
 
-      const { earned, finished } = applyCheckin(h, liveState, false, this._waterMultiplier());
+      const chainMult = slot.type === 'chain' ? 1 + idx * CHAIN_BONUS_PER_LINK : 1;
+      const { earned, finished } = applyCheckin(h, liveState, false, this._waterMultiplier() * chainMult);
       const ok = await persistHabit(this.app, h.file, habitPersistPayload(h, liveState));
       if (!ok) { new Notice('Habit Radar: could not save check-in, will retry next load.'); return false; }
       await this.saveHabitBackup(h.file.path, habitBackupPayload(h, liveState));
@@ -2062,23 +2104,19 @@ class HabitRadarPlugin extends Plugin {
   }
 
   // ── Sub-habit editor ───────────────────────────────────────────
-  // Opens the editor on the active note if it's a habit file, otherwise
-  // shows a habit picker first.
+  // Opens one modal listing every habit's sub-habits, each in its own
+  // collapsible section (independent Save per habit).
   async _editSubHabits() {
     await this.metadataReady;
     const folder = this.settings.habitFolder;
-    const active = this.app.workspace.getActiveFile();
-    if (active instanceof TFile && active.path.startsWith(folder)) {
-      this._openSubHabitEditor(active);
-      return;
-    }
     const files = this.app.vault.getMarkdownFiles().filter(f => f.path.startsWith(folder));
     if (!files.length) { new Notice('Habit Radar: no habit files found in ' + folder); return; }
-    new HabitPickerModal(this.app, files, f => this._openSubHabitEditor(f)).open();
-  }
-
-  _openSubHabitEditor(file) {
-    new SubHabitEditorModal(this.app, this, file, () => this._refreshDashboards()).open();
+    files.sort((a, b) => {
+      const ta = this.app.metadataCache.getFileCache(a)?.frontmatter?.title || a.basename;
+      const tb = this.app.metadataCache.getFileCache(b)?.frontmatter?.title || b.basename;
+      return ta.localeCompare(tb);
+    });
+    new AllHabitsEditorModal(this.app, this, files, () => this._refreshDashboards()).open();
   }
 
   // Writes edited sub-habits back to frontmatter, remapping today's ticks by
@@ -2095,7 +2133,7 @@ class HabitRadarPlugin extends Plugin {
     // New key for a row at new index i.
     const newKeyFor = (row, i) => {
       const t = normalizeSlotTime(row.time);
-      if (t === 'any') return `any${i}`;
+      if (t === 'any' || t === 'chain') return `${t}${i}`;
       return t; // point/range slots key on the raw time string
     };
 
@@ -2126,55 +2164,6 @@ class HabitRadarPlugin extends Plugin {
     return true;
   }
 
-  // ── Spaced Repetition integration ──────────────────────────────
-  // Reads the SR plugin's internal due counters (dueNotesCount +
-  // deckTree.dueFlashcardsCount); when they drop to 0 after being >0, auto-
-  // checks the configured sub-habit once/day. Dormant if the plugin is absent.
-  _readSrDueTotal() {
-    const sr = this.app.plugins?.plugins?.[SR_PLUGIN_ID];
-    if (!sr || sr._loaded === false) return null;
-    const notes = Number(sr.dueNotesCount);
-    const cards = Number(sr.deckTree?.dueFlashcardsCount);
-    if (!Number.isFinite(notes) && !Number.isFinite(cards)) return null; // fields gone
-    return (Number.isFinite(notes) ? notes : 0) + (Number.isFinite(cards) ? cards : 0);
-  }
-
-  _setupSpacedRepetition() {
-    this._srSawDueToday = false;
-    this._srCheckDate   = hrNow().format(DATE_FMT);
-
-    const tick = async () => {
-      const s = this.settings;
-      if (!s.srEnabled || !s.srHabit) return;
-
-      // Reset the "saw due" latch at midnight so each day is independent.
-      const today = hrNow().format(DATE_FMT);
-      if (today !== this._srCheckDate) { this._srCheckDate = today; this._srSawDueToday = false; }
-
-      const due = this._readSrDueTotal();
-      if (due === null) return;              // SR not present/loaded, or API changed
-      if (due > 0) { this._srSawDueToday = true; return; }
-
-      // due === 0 from here on.
-      if (!this._srSawDueToday) return;      // nothing was due today → don't auto-complete
-      if (this.srState.lastFired === today) return; // already fired today
-
-      this.srState.lastFired = today;
-      this._srSawDueToday = false;
-      await this._saveAll();
-      const ok = await this.checkinSubHabit(s.srHabit, s.srSubHabit);
-      if (ok) new Notice('🧠 Spaced repetition cleared — habit checked in');
-    };
-
-    // Poll on a modest interval, and also re-check shortly after any vault
-    // write (SM-2 mode writes card scheduling back into the notes, so a
-    // finished review fires 'modify'). Both are auto-cleaned up on unload.
-    this.registerInterval(window.setInterval(tick, 15000));
-    this.registerEvent(this.app.vault.on('modify', () => { window.setTimeout(tick, 1500); }));
-    // First pass once SR has had a moment to run its initial sync after load.
-    window.setTimeout(tick, 8000);
-  }
-
   // ── Water bonus ────────────────────────────────────────────────
   _dailyNotePath() {
     const s = this.settings;
@@ -2182,19 +2171,23 @@ class HabitRadarPlugin extends Plugin {
     const folder = (s.dailyNoteFolder || '').replace(/\/+$/, '');
     return folder ? `${folder}/${name}` : name;
   }
-  // { active, value, threshold } — read today's daily note's water property.
+  // { active, value, mult } — read today's daily note's water property.
+  // mult scales continuously with water/waterScale (e.g. 1000ml = +100%),
+  // capped at waterCapMult so a typo can't blow up the multiplier.
   _waterStatus() {
     const s = this.settings;
-    if (!s.waterEnabled) return { active: false, value: null, threshold: s.waterThreshold };
+    if (!s.waterEnabled) return { active: false, value: null, mult: 1 };
     const file = this.app.vault.getAbstractFileByPath(this._dailyNotePath());
     let value = null;
     if (file instanceof TFile) {
       const v = Number(this.app.metadataCache.getFileCache(file)?.frontmatter?.[s.waterProperty]);
       if (Number.isFinite(v)) value = v;
     }
-    return { active: value != null && value >= s.waterThreshold, value, threshold: s.waterThreshold };
+    const scale = s.waterScale > 0 ? s.waterScale : 1000;
+    const mult  = value ? Math.min(1 + value / scale, s.waterCapMult || 4) : 1;
+    return { active: mult > 1, value, mult };
   }
-  _waterMultiplier() { return this._waterStatus().active ? 2 : 1; }
+  _waterMultiplier() { return this._waterStatus().mult; }
 
   // { done, total } for the selected non-negotiables among the given habits,
   // counting only those scheduled today.
@@ -2245,7 +2238,7 @@ class HabitRadarPlugin extends Plugin {
     if (!nn.length) return;
 
     const today = hrNow().format(DATE_FMT);
-    if (this.srState.nnPenaltyDate === today) return; // already evaluated today
+    if (this.runState.nnPenaltyDate === today) return; // already evaluated today
     if (!this._nonNegotiableDeadlinePassed()) return;
 
     const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
@@ -2266,7 +2259,7 @@ class HabitRadarPlugin extends Plugin {
       if (!h.slotsDoneToday.includes(key)) { allMet = false; break; }
     }
 
-    this.srState.nnPenaltyDate = today;       // evaluate once, regardless of outcome
+    this.runState.nnPenaltyDate = today;       // evaluate once, regardless of outcome
     await this._saveAll();
     if (allMet) return;
 
