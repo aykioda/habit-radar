@@ -10,7 +10,7 @@ body {
   --hr-danger:        #e05050;
   --hr-warn:          #f0a050;
   --hr-on-accent:     #1a1b21;
-   
+
   --hr-surface:       color-mix(in srgb, var(--background-primary, #1e1f26) 90%, #000);
   --hr-surface-2:     color-mix(in srgb, var(--background-primary, #272830) 82%, #000);
   --hr-track:         color-mix(in srgb, var(--background-primary, #32333d) 70%, #000);
@@ -25,7 +25,6 @@ body {
   --hr-cooldown-border: rgba(150, 110, 240, .28);
 }
 
-body.theme-light {
   --hr-surface:       color-mix(in srgb, var(--background-primary, #ffffff) 96%, #000);
   --hr-surface-2:     color-mix(in srgb, var(--background-primary, #f0f1f4) 91%, #000);
   --hr-track:         color-mix(in srgb, var(--background-primary, #e2e4e9) 86%, #000);
@@ -469,6 +468,7 @@ body.theme-light {
   background: var(--hr-surface-2);
 }
 .habit-subchip.subchip-done { opacity: .55; }
+.habit-subchip.subchip-locked { opacity: .45; }
 .subchip-name {
   font-size: 12px;
   font-weight: 600;
@@ -482,6 +482,7 @@ body.theme-light {
 .subchip-action { cursor: pointer; text-decoration: underline dotted var(--hr-text-faint); }
 .subchip-action-icon { margin-left: 4px; font-size: 11px; opacity: .8; }
 .subchip-check { font-size: 13px; font-weight: 700; color: var(--hr-accent); }
+.subchip-lock { font-size: 12px; opacity: .8; }
 .subchip-btn {
   background: var(--hr-accent);
   border: none;
@@ -791,6 +792,17 @@ body.theme-light {
 }
 
 /* ── Sub-habit editor modal ─────────────────────────────────── */
+.habit-subedit-modal { width: min(640px, 92vw); }
+.habit-subedit-modal-all { width: min(680px, 94vw); }
+
+.habit-subedit-list,
+.habit-subedit-sections {
+  max-height: 60vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 6px;
+}
+
 .habit-subedit-list {
   display: flex;
   flex-direction: column;
@@ -824,6 +836,11 @@ body.theme-light {
   min-width: 90px;
 }
 .habit-subedit-main .habit-subedit-time { flex: 1 1 150px; }
+.habit-subedit-hint {
+  font-size: 11px;
+  color: var(--hr-text-muted);
+  margin-top: 4px;
+}
 .habit-subedit-action {
   display: flex;
   align-items: center;
@@ -853,6 +870,38 @@ body.theme-light {
   gap: 8px;
 }
 
+/* ── All-habits editor: collapsible per-habit sections ──────── */
+.habit-subedit-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.habit-subedit-section {
+  border: 1px solid var(--hr-border);
+  border-radius: 10px;
+  background: var(--hr-surface);
+  padding: 0 12px;
+}
+.habit-subedit-section > summary {
+  cursor: pointer;
+  padding: 10px 4px;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--hr-text);
+  list-style: none;
+}
+.habit-subedit-section > summary::-webkit-details-marker { display: none; }
+.habit-subedit-section > summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 1em;
+  color: var(--hr-text-faint);
+}
+.habit-subedit-section[open] > summary::before { content: '▾'; }
+.habit-subedit-section-body {
+  padding: 2px 0 12px;
+}
+
 /* ── Stats habit card: details left, snake calendar right ───── */
 .hr-hk-card {
   display: flex;
@@ -868,8 +917,6 @@ body.theme-light {
 .hr-hk-details { flex: 1 1 200px; min-width: 0; }
 .hr-hk-cal { flex: 0 0 auto; overflow-x: auto; }
 
-/* Boustrophedon snake: 7-col grid; box-shadow fills the gap toward the next
-   cell in a run so streaks stay continuous across week wraps. */
 .hcal { display: grid; grid-template-columns: repeat(7, 13px); grid-auto-rows: 13px; gap: 3px; }
 .hcal-cell {
   width: 13px;
@@ -1009,4 +1056,5 @@ body.theme-light {
   .hr-stat-row.hr-stat-clickable:hover {
     background: var(--hr-surface-2);
   }
+  .habit-subedit-section > summary:hover { color: var(--hr-accent); }
 }
