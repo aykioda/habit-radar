@@ -1,0 +1,9 @@
+{
+  "id": "habit-radar",
+  "name": "Habit Radar",
+  "version": "4.0.0",
+  "minAppVersion": "1.0.0",
+  "description": "Habit radar, dashboard with XP leveling, monthly calendar.",
+  "author": "You",
+  "isDesktopOnly": false
+}

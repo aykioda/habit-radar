@@ -1,0 +1,1028 @@
+/* ═══════════════════════════════════════════════════════════════
+   HABIT RADAR — styles.css
+═══════════════════════════════════════════════════════════════ */
+
+/* ── Theme tokens ───────────────────────────────────────────────
+   The brand accent (orange) is fixed across themes. The neutral chrome
+   uses explicit *layered* shades so bars, boxes, panels and tracks keep
+   their sense of depth (surface < surface-2 < track, lightest-on-top).
+   Defaults below are the original dark shades; `body.theme-light` remaps
+   them to a matching light set. Text/border tokens follow Obsidian's own
+   variables (with fallbacks) so they always read against the active theme.
+   Defined on `body` (with an --hr- prefix so nothing collides) so the
+   fixed-position XP toasts appended to <body> pick the tokens up too.
+   To retheme the accent, change --hr-accent and --hr-accent-rgb here. */
+body {
+  --hr-accent:        #f7821c;
+  --hr-accent-2:      #ffb347;
+  --hr-accent-hover:  #e06a10;
+  --hr-accent-rgb:    247, 130, 28;
+  --hr-danger:        #e05050;
+  --hr-warn:          #f0a050;
+  --hr-on-accent:     #1a1b21;   /* dark text sitting on an orange fill */
+
+  /* Card/surface shades derive from the active Obsidian background but sit a
+     touch darker than it, so cards read as slightly recessed panels in any
+     theme. --hr-surface is the card background; -2 and track step darker. */
+  --hr-surface:       color-mix(in srgb, var(--background-primary, #1e1f26) 90%, #000);
+  --hr-surface-2:     color-mix(in srgb, var(--background-primary, #272830) 82%, #000);
+  --hr-track:         color-mix(in srgb, var(--background-primary, #32333d) 70%, #000);
+  --hr-track-hover:   color-mix(in srgb, var(--background-primary, #3d3e47) 60%, #000);
+  --hr-border:        var(--background-modifier-border, rgba(255, 255, 255, .06));
+
+  --hr-text:          var(--text-normal, #e8e8ea);
+  --hr-text-muted:    var(--text-muted, #999);
+  --hr-text-faint:    var(--text-faint, #666);
+
+  --hr-cooldown-bg:     rgba(120, 90, 220, .14);
+  --hr-cooldown-border: rgba(150, 110, 240, .28);
+}
+
+/* Light theme: same idea — darken the (white) page background slightly for
+   card depth. In light mode "darker" means light grey rather than near-black,
+   so use a smaller black mix. */
+body.theme-light {
+  --hr-surface:       color-mix(in srgb, var(--background-primary, #ffffff) 96%, #000);
+  --hr-surface-2:     color-mix(in srgb, var(--background-primary, #f0f1f4) 91%, #000);
+  --hr-track:         color-mix(in srgb, var(--background-primary, #e2e4e9) 86%, #000);
+  --hr-track-hover:   color-mix(in srgb, var(--background-primary, #d5d8df) 80%, #000);
+  --hr-border:        var(--background-modifier-border, rgba(0, 0, 0, .10));
+}
+
+
+/* ── Dashboard shell ────────────────────────────────────────── */
+.habit-dashboard-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--background-primary);
+  overflow: hidden;
+}
+
+.habit-dashboard-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 14px 32px;
+}
+
+/* ── Streak / heatmap bar ───────────────────────────────────── */
+.habit-streak-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px 8px;
+  gap: 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  flex-shrink: 0;
+  background: var(--background-primary);
+}
+
+.hsb-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hsb-streak-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
+.hsb-streak-num {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--hr-accent);
+  line-height: 1;
+}
+
+.hsb-streak-fire {
+  font-size: 16px;
+}
+
+.hsb-day-preview {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.hsb-day {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 600;
+  background: var(--hr-track);
+  color: var(--hr-text-faint);
+  transition: background .3s, color .3s;
+}
+
+.hsb-day-today {
+  box-shadow: inset 0 0 0 2px var(--hr-accent);
+}
+
+.hsb-day-future {
+  opacity: .4;
+}
+
+.hsb-day-letter {
+  pointer-events: none;
+}
+
+.hsb-right {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+}
+
+.hsb-overall-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--hr-accent);
+  letter-spacing: .03em;
+}
+
+.hsb-overall-bg {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--hr-track);
+  overflow: hidden;
+}
+
+.hsb-overall-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--hr-accent), var(--hr-accent-2));
+  transition: width .4s ease;
+}
+
+.hsb-monthly-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--hr-text-muted);
+  letter-spacing: .03em;
+  margin-top: 2px;
+}
+
+.hsb-monthly-bg {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--hr-track);
+  overflow: hidden;
+}
+
+.hsb-monthly-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hr-accent-2);
+  transition: width .4s ease;
+}
+
+/* ── Section labels ─────────────────────────────────────────── */
+.habit-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 10px 2px 4px;
+  margin-top: 4px;
+}
+
+/* ── Timeless wrapper ───────────────────────────────────────── */
+.habit-timeless-wrapper {
+  position: relative;
+  margin-bottom: 2px;
+  min-height: 46px;
+}
+
+.habit-timeless-compact-wrap {
+  transition: opacity .35s ease, max-height .45s ease;
+  overflow: hidden;
+  max-height: 60px;
+  opacity: 1;
+}
+
+.habit-timeless-compact-wrap.hidden {
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.habit-timeless-expand-wrap {
+  overflow: hidden;
+  max-height: 0;
+  opacity: 0;
+  transition: max-height .5s ease, opacity .4s ease;
+}
+
+.habit-timeless-expand-wrap.visible {
+  max-height: 700px;
+  opacity: 1;
+}
+
+/* ── Compact row ────────────────────────────────────────────── */
+.habit-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--hr-surface);
+  border: 1px solid var(--hr-border);
+  margin-bottom: 4px;
+  transition: background .15s, opacity .2s;
+}
+
+.habit-row-dimmed {
+  opacity: .35;
+  filter: saturate(.25);
+  pointer-events: none;
+}
+
+.habit-compact-label {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hr-text);
+  cursor: pointer;
+}
+
+/* ── Countdown + slot labels ────────────────────────────────── */
+.habit-countdown {
+  font-size: 10px;
+  color: var(--hr-text-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.habit-slot-label {
+  font-size: 10px;
+  color: var(--hr-accent);
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+/* ── Expanded card ──────────────────────────────────────────── */
+.habit-card {
+  background: var(--hr-surface);
+  border-radius: 16px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border: 1px solid var(--hr-border);
+  transition: box-shadow .2s, opacity .2s, filter .2s;
+  perspective: 800px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .habit-card:hover { box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+  .habit-card.habit-card-shaded:hover { opacity: .75; filter: saturate(.6); }
+}
+
+.habit-card.habit-card-shaded {
+  opacity: .55;
+  filter: saturate(.4);
+}
+
+.habit-card-inner {
+  padding: 14px;
+}
+
+/* Flip animation */
+.habit-card-flip {
+  animation: card-flip-forward .3s ease-in forwards;
+}
+
+.habit-card-flip-back {
+  animation: card-flip-back .4s ease-out forwards;
+}
+
+@keyframes card-flip-forward {
+  0% {
+    transform: rotateX(0deg) scale(1);
+  }
+
+  100% {
+    transform: rotateX(90deg) scale(1.05);
+  }
+}
+
+@keyframes card-flip-back {
+  0% {
+    transform: rotateX(90deg) scale(1.05);
+  }
+
+  60% {
+    transform: rotateX(-8deg) scale(1.02);
+  }
+
+  80% {
+    transform: rotateX(4deg) scale(1.01);
+  }
+
+  100% {
+    transform: rotateX(0deg) scale(1);
+  }
+}
+
+.habit-card-done-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80px;
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--hr-accent);
+  letter-spacing: .05em;
+}
+
+.habit-card-collapsing {
+  animation: card-collapse .5s ease forwards;
+  overflow: hidden;
+}
+
+@keyframes card-collapse {
+  0% {
+    max-height: 300px;
+    opacity: 1;
+    margin-bottom: 10px;
+  }
+
+  100% {
+    max-height: 0;
+    opacity: 0;
+    margin-bottom: 0;
+  }
+}
+
+/* ── Info panel ─────────────────────────────────────────────── */
+.habit-info-panel {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 4px 0;
+}
+/* Left: icon, streak, warnings stacked and centered, fixed narrow width. */
+.habit-info-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  width: 64px;
+}
+/* Right: sub-habit chips take remaining space and wrap; never clip. */
+.habit-info-right {
+  flex: 1 1 200px;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.habit-warn {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--hr-warn);
+  text-align: center;
+}
+.habit-ring-click { cursor: pointer; }
+
+.habit-ring-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 12px;
+}
+
+.habit-ring-wrap svg {
+  width: 60px;
+  height: 60px;
+  display: block;
+}
+
+.habit-ring-icon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  pointer-events: none;
+}
+
+.habit-ring-lvl {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--hr-accent);
+  background: var(--hr-surface);
+  padding: 1px 5px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.habit-ring-lifetime {
+  position: absolute;
+  bottom: -17px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 7px;
+  font-weight: 600;
+  color: var(--hr-text-faint);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.habit-ring-sm {
+  width: 36px !important;
+  height: 36px !important;
+  margin-bottom: 0 !important;
+}
+
+.habit-ring-sm svg {
+  width: 36px !important;
+  height: 36px !important;
+}
+
+.habit-ring-sm .habit-ring-lvl {
+  display: none;
+}
+
+.habit-streak-line {
+  font-size: 13px;
+  color: var(--hr-text-muted);
+}
+
+.habit-streak-line .streak-val {
+  color: var(--hr-accent);
+  font-weight: 600;
+}
+
+/* ── Sub-habit chips (side by side) ─────────────────────────── */
+.habit-subchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.habit-subchip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--hr-border);
+  border-radius: 10px;
+  background: var(--hr-surface-2);
+}
+.habit-subchip.subchip-done { opacity: .55; }
+.subchip-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hr-text-muted);
+  white-space: nowrap;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subchip-done .subchip-name { text-decoration: line-through; color: var(--hr-text-faint); }
+.subchip-action { cursor: pointer; text-decoration: underline dotted var(--hr-text-faint); }
+.subchip-action-icon { margin-left: 4px; font-size: 11px; opacity: .8; }
+.subchip-check { font-size: 13px; font-weight: 700; color: var(--hr-accent); }
+.subchip-btn {
+  background: var(--hr-accent);
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: background .12s;
+}
+
+/* ── Horizontal pill (compact rows) ────────────────────────── */
+.habit-checkin-pill {
+  display: flex;
+  align-items: stretch;
+  border: 3px solid var(--hr-text-faint);
+  border-radius: 999px;
+  overflow: hidden;
+  cursor: pointer;
+  height: 38px;
+  transition: border-color .2s;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  user-select: none;
+  align-self: flex-start;
+}
+
+.habit-checkin-pill.hcp-done {
+  border-color: rgba(var(--hr-accent-rgb), .16);
+  cursor: default;
+}
+
+.habit-pill-sm {
+  height: 26px;
+  border-width: 2px;
+}
+
+.hcp-segment {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hr-text);
+  background: var(--hr-track);
+  border: none;
+  outline: none;
+  cursor: pointer;
+  transition: background .15s;
+  padding: 0 10px;
+  white-space: nowrap;
+  min-width: 36px;
+}
+
+.hcp-segment.hcp-filled {
+  background: var(--hr-accent);
+  color: var(--hr-on-accent);
+}
+
+.hcp-segment.hcp-done-seg {
+  background: rgba(var(--hr-accent-rgb), .16);
+  color: rgba(var(--hr-accent-rgb), .6);
+  cursor: default;
+}
+
+.hcp-divider {
+  width: 2px;
+  background: var(--hr-surface);
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.hcp-segment:first-child {
+  border-radius: 996px 0 0 996px;
+}
+
+.hcp-segment:last-child {
+  border-radius: 0 996px 996px 0;
+}
+
+.hcp-segment:only-child {
+  border-radius: 996px;
+}
+
+.habit-pill-sm .hcp-segment {
+  font-size: 10px;
+  min-width: 28px;
+  padding: 0 7px;
+}
+
+/* ── XP toast system ────────────────────────────────────────── */
+.habit-xp-toast-host {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.habit-xp-toast-inline {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity .9s ease;
+}
+
+.habit-xp-toast-inline.fade {
+  opacity: 0;
+}
+
+.habit-xp-toast-global {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 9999;
+  background: rgba(20, 20, 20, .85);
+  border-radius: 8px;
+  padding: 3px 10px;
+  white-space: nowrap;
+  opacity: 1;
+  transition: opacity .9s ease;
+}
+
+.habit-xp-toast-global.fade {
+  opacity: 0;
+}
+
+/* ── Banners ────────────────────────────────────────────────── */
+.habit-cooldown-banner {
+  margin-top: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--hr-cooldown-bg);
+  border: 1px solid var(--hr-cooldown-border);
+  font-size: 12px;
+  color: var(--hr-text-muted);
+  text-align: center;
+}
+
+/* ── Misc buttons ───────────────────────────────────────────── */
+.hr-icon-btn {
+  background: none;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  transition: all .15s;
+}
+
+/* ── Animations ─────────────────────────────────────────────── */
+@keyframes habit-pulse {
+  0% {
+    transform: scale(1);
+    opacity: .85;
+  }
+
+  100% {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   STATS CODEBLOCK  ( ```habit-stats``` )
+═══════════════════════════════════════════════════════════════ */
+.hr-stats-block {
+  background: var(--hr-surface);
+  border-radius: 16px;
+  padding: 16px;
+  border: 1px solid var(--hr-border);
+}
+
+.hr-stats-loading {
+  color: var(--hr-text-muted);
+  font-size: 12px;
+  text-align: center;
+  padding: 20px;
+}
+
+/* ── XP / level / streak row ──────────────────────────────────── */
+.hr-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  transition: background .12s;
+}
+
+.hr-stat-row.hr-stat-overall {
+  background: var(--hr-surface-2);
+  padding: 12px 10px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(var(--hr-accent-rgb), .15);
+}
+
+.hr-stat-row.hr-stat-clickable {
+  cursor: pointer;
+}
+
+.hr-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hr-stat-ring {
+  position: relative;
+  flex-shrink: 0;
+  width: 50px;
+  height: 50px;
+}
+
+.hr-stat-ring svg {
+  width: 50px;
+  height: 50px;
+  display: block;
+}
+
+.hr-stat-ring-icon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  pointer-events: none;
+}
+
+.hr-stat-mid {
+  flex: 1;
+  min-width: 0;
+}
+
+.hr-stat-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hr-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hr-stat-overall .hr-stat-label {
+  font-size: 15px;
+}
+
+.hr-stat-xpline {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.hr-stat-lvl {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--hr-accent);
+}
+
+.hr-stat-xp {
+  font-size: 10px;
+  color: var(--hr-text-muted);
+}
+
+.hr-stat-bar-bg {
+  height: 4px;
+  border-radius: 3px;
+  background: var(--hr-track);
+  overflow: hidden;
+  margin-top: 5px;
+}
+
+.hr-stat-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--hr-accent), var(--hr-accent-2));
+  transition: width .4s ease;
+}
+
+.hr-stat-streak {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--hr-accent);
+  min-width: 32px;
+}
+
+.hr-stat-streak-fire {
+  font-size: 12px;
+}
+
+/* ── Sub-habit editor modal ─────────────────────────────────── */
+.habit-subedit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.habit-subedit-row {
+  position: relative;
+  padding: 8px 8px 8px 26px;
+  border: 1px solid var(--hr-border);
+  border-radius: 8px;
+  background: var(--hr-surface);
+}
+.habit-subedit-row.dragging  { opacity: .5; }
+.habit-subedit-row.drag-over { border-color: var(--hr-accent); }
+.habit-subedit-handle {
+  position: absolute;
+  left: 6px; top: 9px;
+  cursor: grab;
+  color: var(--hr-text-faint);
+  user-select: none;
+}
+.habit-subedit-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.habit-subedit-main input[type="text"] {
+  flex: 1 1 120px;
+  min-width: 90px;
+}
+.habit-subedit-main .habit-subedit-time { flex: 1 1 150px; }
+.habit-subedit-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.habit-subedit-action .habit-subedit-actval { flex: 1 1 auto; }
+.habit-subedit-invalid { border-color: var(--hr-danger) !important; }
+.habit-subedit-err {
+  color: var(--hr-danger);
+  font-size: 11px;
+  margin-top: 4px;
+}
+.habit-subedit-err:empty { display: none; }
+.habit-subedit-del {
+  background: transparent;
+  border: none;
+  color: var(--hr-text-muted);
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.habit-subedit-del:disabled { opacity: .3; cursor: default; }
+.habit-subedit-controls { margin-bottom: 14px; }
+.habit-subedit-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ── Stats habit card: details left, snake calendar right ───── */
+.hr-hk-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--hr-surface);
+  border: 1px solid var(--hr-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.hr-hk-details { flex: 1 1 200px; min-width: 0; }
+.hr-hk-cal { flex: 0 0 auto; overflow-x: auto; }
+
+/* Boustrophedon snake: 7-col grid; box-shadow fills the gap toward the next
+   cell in a run so streaks stay continuous across week wraps. */
+.hcal { display: grid; grid-template-columns: repeat(7, 13px); grid-auto-rows: 13px; gap: 3px; }
+.hcal-cell {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  background: var(--hr-track);
+  position: relative;
+}
+.hcal-miss   { background: var(--hr-track); }
+.hcal-off    { background: var(--hr-track); opacity: .3; }
+.hcal-future { background: var(--hr-track); opacity: .12; }
+.hcal-done   { background: var(--hr-accent); border-radius: 2px; }
+.hcal-cap-s, .hcal-cap-e { border-radius: 6px; }
+.hcal-b-right { box-shadow:  3px 0 0 0 var(--hr-accent); }
+.hcal-b-left  { box-shadow: -3px 0 0 0 var(--hr-accent); }
+.hcal-b-down  { box-shadow:  0 3px 0 0 var(--hr-accent); }
+.hcal-today { outline: 1.5px solid var(--hr-text-muted); outline-offset: -1.5px; }
+.hcal-len {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  font-weight: 800;
+  color: var(--hr-on-accent);
+  pointer-events: none;
+}
+
+/* Completion graph */
+.hr-cgraph {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 44px;
+  margin: 4px 0 12px;
+}
+.hr-cgraph-col {
+  flex: 1;
+  min-width: 2px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.hr-cgraph-fill {
+  width: 100%;
+  background: var(--hr-accent);
+  border-radius: 2px 2px 0 0;
+  min-height: 2px;
+}
+.hr-cgraph-today .hr-cgraph-fill { outline: 1px solid var(--hr-text-muted); }
+
+/* ── Sub-habit action affordance + overdue accent ───────────── */
+.habit-overdue .habit-compact-row { box-shadow: inset 2px 0 0 var(--hr-warn); }
+
+/* ── Water bonus bar (streak bar) ───────────────────────────── */
+.hsb-water-label {
+  font-size: 10px;
+  color: var(--hr-text-muted);
+  margin-top: 4px;
+}
+.hsb-water-label.hsb-water-on { color: var(--hr-accent); font-weight: 700; }
+.hsb-water-bg {
+  height: 4px;
+  border-radius: 3px;
+  background: var(--hr-track);
+  overflow: hidden;
+  margin-top: 2px;
+}
+.hsb-water-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hr-accent-2);
+  transition: width .4s ease;
+}
+
+/* ── Non-negotiable progress bar (streak bar) ───────────────── */
+.hsb-nn-label {
+  font-size: 10px;
+  color: var(--hr-text-muted);
+  margin-top: 4px;
+}
+.hsb-nn-label.hsb-nn-on { color: var(--hr-accent); font-weight: 700; }
+.hsb-nn-bg {
+  height: 4px;
+  border-radius: 3px;
+  background: var(--hr-track);
+  overflow: hidden;
+  margin-top: 2px;
+}
+.hsb-nn-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hr-accent);
+  transition: width .4s ease;
+}
+.hsb-nn-fill-warn { background: var(--hr-danger); }
+
+/* ── Non-negotiable picker (settings) ───────────────────────── */
+.habit-nn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 12px;
+}
+.habit-nn-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .habit-compact-row:hover {
+    background: var(--hr-surface-2);
+  }
+  .habit-compact-label:hover {
+    color: var(--hr-accent);
+  }
+  .habit-ring-click:hover .habit-ring-icon { transform: scale(1.08); }
+  .subchip-action:hover { color: var(--hr-accent); }
+  .subchip-btn:hover { background: var(--hr-accent-hover); }
+  .hcp-segment:hover {
+    background: var(--hr-track-hover);
+  }
+  .hcp-segment.hcp-filled:hover {
+    background: var(--hr-accent-hover);
+  }
+  .habit-checkin-pill:hover:not(.hcp-done) {
+    border-color: var(--hr-accent);
+  }
+  .hr-icon-btn:hover {
+    border-color: var(--hr-accent);
+    color: var(--hr-accent);
+  }
+  .hr-stat-row.hr-stat-clickable:hover {
+    background: var(--hr-surface-2);
+  }
+}
