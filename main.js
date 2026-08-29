@@ -1469,8 +1469,13 @@ class HabitDashboardView extends ItemView {
   _buildTimedEntry(container, { h, liveState, doneSlots, activeSlot, soonSlot, nextSlot, state, windDown }) {
     const s          = this.plugin.settings;
     const activeOrSoon = state === 'active' || state === 'soon';
-    const dimmed     = state === 'all-done' || state === 'done-partial' || state === 'later';
-    const offWindow  = state === 'off-window';
+    const allDone    = state === 'all-done';
+    // 'off-window', 'later', and 'done-partial' all mean "the primary timed
+    // slot isn't due right now" — but any remaining any/chain sub-habits (and
+    // the timed slot itself, off its window) must still be reachable, so all
+    // three route through the same interactive treatment below. Only
+    // 'all-done' (nothing left to do) gets the inert summary row.
+    const displayPenalty = state === 'off-window' && !isFlexModeActive(s);
     const slotToComplete = activeSlot ?? soonSlot;
     const slotLabel = slotToComplete
       ? (getSlotState(slotToComplete).minsUntilStart <= 0 ? slotToComplete.raw : `next: ${slotToComplete.raw}`)
@@ -1478,28 +1483,23 @@ class HabitDashboardView extends ItemView {
 
     if (activeOrSoon) {
       this._buildStaticCard(container, h, liveState, doneSlots, { slotLabel, windDown });
-    } else if (offWindow) {
-      if (Platform.isIosApp) {
-        this._buildStaticCard(container, h, liveState, doneSlots, { shaded: true, displayPenalty: !isFlexModeActive(s), windDown });
-      } else {
-        // Past its planned time and still incomplete: compact row that
-        // expands on hover into the full info panel for quick action.
-        this._buildOffWindowEntry(container, { h, liveState, doneSlots, windDown, habitAllowed: habitInteractable(h, s).allowed });
-      }
-    } else if (Platform.isIosApp) {
-      this._buildStaticCard(container, h, liveState, doneSlots, { shaded: true });
-    } else {
-      const minsUntil = nextSlot ? getSlotState(nextSlot).minsUntilStart : null;
+    } else if (allDone) {
       container.appendChild(buildCompactRow(h, liveState, {
-        dimmed,
-        allDone:   state === 'all-done',
-        countdown: minsUntil != null ? formatCountdown(minsUntil) : null,
-        onLabel:   () => openHabitFile(this.app, h.file),
+        dimmed: true, allDone: true, onLabel: () => openHabitFile(this.app, h.file),
       }));
+    } else if (Platform.isIosApp) {
+      this._buildStaticCard(container, h, liveState, doneSlots, { shaded: true, displayPenalty, windDown });
+    } else {
+      // Compact row that expands on hover into the full info panel; the
+      // pill and every chip are gated per-slot via fullSlotGate, so a
+      // chain/any sub-habit stays pressable here even while the habit's
+      // one timed slot is off its own window.
+      this._buildOffWindowEntry(container, { h, liveState, doneSlots, windDown, displayPenalty, habitAllowed: habitInteractable(h, s).allowed,
+        countdown: nextSlot ? formatCountdown(getSlotState(nextSlot).minsUntilStart) : null });
     }
   }
 
-  _buildOffWindowEntry(container, { h, liveState, doneSlots, windDown, habitAllowed }) {
+  _buildOffWindowEntry(container, { h, liveState, doneSlots, windDown, displayPenalty, habitAllowed, countdown }) {
     const s = this.plugin.settings;
     const wrapper   = container.createEl('div', { cls: 'habit-timeless-wrapper habit-overdue' });
     const compactEl = wrapper.createEl('div', { cls: 'habit-timeless-compact-wrap' });
@@ -1511,6 +1511,7 @@ class HabitDashboardView extends ItemView {
       compactEl.empty();
       compactEl.appendChild(buildCompactRow(h, liveState, {
         onLabel: () => openHabitFile(this.app, h.file),
+        countdown,
         onPill: habitAllowed ? async (segEl, e, host) => {
           const idx  = nextUndoneIdx();
           const slot = h.slots[idx] ?? { type:'any' };
@@ -1546,7 +1547,7 @@ class HabitDashboardView extends ItemView {
             reRenderInfo(); renderCompact();
             if (willFinish) animateCardDone(card, () => { this._animating = false; collapse(); renderCompact(); });
           } : null,
-          { app: this.app, penalty: !isFlexModeActive(s), windDown });
+          { app: this.app, penalty: displayPenalty, windDown });
         inner.appendChild(infoEl);
       };
       reRenderInfo();
