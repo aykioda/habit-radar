@@ -3,18 +3,24 @@
     "habitFolder": "habits/,base",
     "cooldownStart": "22:00",
     "cooldownEnd": "06:00",
-    "srEnabled": false,
-    "srHabit": "",
-    "srSubHabit": "",
     "waterEnabled": true,
     "dailyNoteFolder": "daily notes",
     "dailyNoteFormat": "YYYY-MM-DD",
     "waterProperty": "water",
-    "waterThreshold": 2000,
-    "nonNegotiables": [],
+    "waterScale": 1000,
+    "waterCapMult": 4,
+    "nonNegotiables": [
+      "habits/,base/calmness.md::0",
+      "habits/,base/calmness.md::1",
+      "habits/,base/school work.md::2"
+    ],
     "tzOffset": "",
     "flexStart": "",
     "flexEnd": "",
+    "srEnabled": false,
+    "srHabit": "",
+    "srSubHabit": "",
+    "waterThreshold": 2000,
     "timeZone": 7
   },
   "backups": {
@@ -25,13 +31,13 @@
       "lastCompletedDate": "2026-08-27",
       "totalCompletions": 141,
       "level": 6,
-      "xp": 167.8,
-      "monthlyXp": 12,
+      "xp": 169.8,
+      "monthlyXp": 14,
       "monthlyLevel": 4,
       "monthlyPeriod": "2026-08",
       "bitmapEpoch": "2026-04-08",
       "completionBitmap": "7ffe7fffffffffff9dc000fff7edfdf3b5fc0000",
-      "updatedAt": 1787839875713
+      "updatedAt": 1788000005061
     },
     "habits/,base/viola.md": {
       "icon": "🎻",
@@ -151,7 +157,7 @@
       "updatedAt": 1787844949456
     }
   },
-  "srState": {
+  "runState": {
     "lastFired": null
   }
 }
