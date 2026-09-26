@@ -1107,6 +1107,7 @@ class HabitDashboardView extends ItemView {
       this._buildMonthlyXP(scroll, habits);
       this._buildWeeklyView(scroll, habits);
       this._buildStreakBar(scroll, habits, false);
+      this._buildWeeklyComparison(scroll, habits);
       this._applyDashboardSearch(scroll);
       return;
     }
@@ -1182,13 +1183,27 @@ class HabitDashboardView extends ItemView {
 
   _buildNonNegotiableSummary(container, habits) {
     const status = this.plugin._nonNegotiableStatus(habits);
-    if (!status.total) return;
     const summary = container.createEl('section', { cls: 'hr-nn-summary' });
     const heading = summary.createEl('div', { cls: 'hr-widget-heading' });
     heading.createEl('strong', { text: '🎯' });
     heading.setAttribute('title', 'Non-negotiables');
     heading.setAttribute('aria-label', 'Non-negotiables');
     heading.createEl('span', { text: `${status.done}/${status.total} ✓` });
+    if (status.done < status.total) {
+      const month = hrNow().format('YYYY-MM');
+      const atRisk = habits
+        .filter(h => h.xpTodayDate === h.todayKey
+          && (h.xpTodayPeriod ?? h.monthKey) === month
+          && h.monthKey === month)
+        .reduce((total, habit) => total + (Number.isFinite(habit.xpToday) ? habit.xpToday : 0), 0);
+      if (atRisk > 0) {
+        summary.createEl('span', {
+          cls: 'hr-nn-risk',
+          text: `−${atRisk.toFixed(1)} XP at risk`,
+          attr: { title: 'Monthly XP at risk if required habits are not completed' },
+        });
+      }
+    }
     const boxes = summary.createEl('div', { cls: 'hr-nn-boxes', attr: { role: 'img',
       'aria-label': `${status.done} of ${status.total} selected non-negotiables complete` } });
     const selected = Math.min(status.total, 3);
@@ -1271,21 +1286,69 @@ class HabitDashboardView extends ItemView {
           const future = date.isAfter(today, 'day');
           const dayIndex = dates.indexOf(date);
           const isStreakEnd = dayIndex === streakEnd;
+          const nextDate = dates[dayIndex + 1];
+          const nextComplete = nextDate && habit.activeDays.includes(nextDate.day())
+            && habit.instanceSet.has(nextDate.format(DATE_FMT));
           const bead = row.createEl('span', {
             cls: 'hr-week-day-mark' + (!active ? ' is-off' : '') + (complete ? ' is-done' : '')
               + (future ? ' is-future' : '')
+              + (dayIndex < dates.length - 1 && (complete || nextComplete) ? ' is-connected' : '')
               + (isStreakEnd ? ' is-streak-end' : '')
+              + (dayIndex === dates.length - 1 ? ' is-last' : '')
               + (date.isSame(today, 'day') ? ' is-today' : ''),
-            text: isStreakEnd ? String(streak) : '',
             attr: {
               style: `grid-column:${dayIndex + 2}`,
               title: `${date.format('ddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}${isStreakEnd ? ` · ${streak} day streak` : ''}`,
               'aria-label': `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}${isStreakEnd ? `, end of ${streak} day streak` : ''}`,
             },
           });
+          if (isStreakEnd) bead.createEl('span', { cls: 'hr-week-streak-count', text: String(streak) });
           bead.setAttribute('role', 'img');
         });
       });
+  }
+
+  _buildWeeklyComparison(container, habits) {
+    const currentStart = hrNow().startOf('isoWeek');
+    const previousStart = currentStart.clone().subtract(7, 'days');
+    const today = hrNow();
+    const currentDates = Array.from({ length: 7 }, (_, i) => currentStart.clone().add(i, 'days'));
+    const previousDates = Array.from({ length: 7 }, (_, i) => previousStart.clone().add(i, 'days'));
+    const cumulative = (dates, current) => {
+      let completed = 0;
+      let scheduled = 0;
+      return dates.map(date => {
+        if (current && date.isAfter(today, 'day')) return null;
+        for (const habit of habits) {
+          if (!habit.activeDays.includes(date.day())) continue;
+          scheduled++;
+          if (habit.instanceSet.has(date.format(DATE_FMT))) completed++;
+        }
+        return scheduled ? completed / scheduled * 100 : 0;
+      });
+    };
+    const thisWeek = cumulative(currentDates, true);
+    const lastWeek = cumulative(previousDates, false);
+    const x = i => 8 + i * (84 / 6);
+    const y = value => 42 - value / 100 * 34;
+    const points = values => values
+      .map((value, i) => value == null ? null : `${x(i)},${y(value).toFixed(1)}`)
+      .filter(Boolean).join(' ');
+    const graph = container.createEl('section', { cls: 'hr-week-comparison' });
+    graph.createEl('div', { cls: 'habit-section-label', text: '↗ This week vs last week' });
+    const chart = graph.createEl('div', { cls: 'hr-week-chart' });
+    chart.setAttribute('role', 'img');
+    chart.setAttribute('aria-label', 'Cumulative scheduled-habit completion progress compared with last week');
+    chart.innerHTML = `<svg viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true">
+      <path class="hr-week-chart-gridline" d="M8 8H92 M8 25H92 M8 42H92"/>
+      <polyline class="hr-week-chart-last" points="${points(lastWeek)}"/>
+      <polyline class="hr-week-chart-current" points="${points(thisWeek)}"/>
+      ${lastWeek.map((value, i) => value == null ? '' : `<circle class="hr-week-chart-last-dot" cx="${x(i)}" cy="${y(value).toFixed(1)}" r="1.3"/>`).join('')}
+      ${thisWeek.map((value, i) => value == null ? '' : `<circle class="hr-week-chart-current-dot" cx="${x(i)}" cy="${y(value).toFixed(1)}" r="1.5"/>`).join('')}
+    </svg>`;
+    const legend = graph.createEl('div', { cls: 'hr-week-chart-legend' });
+    legend.createEl('span', { cls: 'hr-week-chart-key is-current', text: '● This week' });
+    legend.createEl('span', { cls: 'hr-week-chart-key is-last', text: '● Last week' });
   }
 
   _buildMonthlyXP(root, habits) {
