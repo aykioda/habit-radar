@@ -1755,6 +1755,45 @@ class SubHabitEditor {
    PLUGIN
 ═══════════════════════════════════════════════════════════════ */
 class HabitRadarPlugin extends Plugin {
+  async onload() {
+    this.metadataReady = new Promise(resolve => this.app.workspace.onLayoutReady(resolve));
+    await this.loadSettings();
+
+    this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
+    this.addRibbonIcon('layout-dashboard', 'Open Habit Dashboard', () => this._openDashboard());
+    this.addCommand({
+      id: 'open-habit-dashboard',
+      name: 'Open Habit Dashboard',
+      callback: () => this._openDashboard(),
+    });
+    this.addCommand({
+      id: 'edit-sub-habits-all',
+      name: 'Edit sub-habits (all habits)',
+      callback: () => this._editSubHabits(),
+    });
+    this.addCommand({
+      id: 'add-water',
+      name: 'Add water',
+      callback: () => this._addWater(),
+    });
+    this.registerObsidianProtocolHandler('habit-radar', async params => {
+      if (!params.habit) {
+        new Notice('Habit Radar: protocol URL requires a habit parameter.');
+        return;
+      }
+      await this.checkinSubHabit(params.habit, params.sub);
+      if (params.open === '1') await this._openDashboard();
+    });
+    this.registerMarkdownCodeBlockProcessor('habit-stats', (source, el, ctx) =>
+      this._renderStatsBlock(source, el, ctx));
+
+    this._setupNonNegotiables();
+  }
+
+  onunload() {
+    this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
+  }
+
   async loadSettings() {
     const raw = (await this.loadData()) ?? {};
     // Old data.json was the settings object directly; detect that flat shape.
