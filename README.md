@@ -80,7 +80,7 @@ Use `obsidian://habit-radar?habit=<habit-name>` to check in the first sub-habit 
 
 ## Updates and changes
 
-### Unreleased
+### Version 4.0.0
 
 - Added the **Add water** command and dashboard button. Water entries are written to the configured daily note.
 - Added randomized XP rewards, third- and fifth-habit daily combo bonuses, streak milestones, and a detailed XP result on check-in.
@@ -88,7 +88,3 @@ Use `obsidian://habit-radar?habit=<habit-name>` to check in the first sub-habit 
 - Added stable slot IDs to preserve sub-habit progress across reorderings and serialized frontmatter writes to help prevent overlapping saves.
 - Improved timezone refresh behavior and fixed non-negotiable XP reversal across midnight and month boundaries.
 - Cleaned up unused code and shortened comments.
-
-### Version 4.0.0
-
-- Dashboard with XP leveling, monthly calendar, habit check-ins, and statistics.
