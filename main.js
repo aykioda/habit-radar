@@ -489,6 +489,7 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
   const collapse = () => {
     if (!expanded) return;
     expanded = false;
+    wrapper.closest('.habit-dashboard-entry')?.classList.remove('is-expanded');
     expandEl.classList.remove('visible');
     compactEl.classList.remove('hidden');
     setTimeout(() => expandEl.empty(), 520);
@@ -496,6 +497,7 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
   const expand = () => {
     if (expanded) return;
     expanded = true;
+    wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
     renderExpanded(collapse);
     compactEl.classList.add('hidden');
     requestAnimationFrame(() => expandEl.classList.add('visible'));
@@ -1024,6 +1026,14 @@ function buildInfoPanel(h, liveState, doneSlots, onSegPress, opts = {}) {
     required.has(`${h.file.path}::${slot.id}`) || required.has(`${h.file.path}::${i}`))) {
     title.createEl('span', { cls: 'habit-nn-badge', text: 'Required' });
   }
+  if (opts.onCollapse) {
+    const close = title.createEl('button', { cls: 'habit-card-close', text: 'Close' });
+    close.setAttribute('type', 'button');
+    close.onclick = event => {
+      event.stopPropagation();
+      opts.onCollapse();
+    };
+  }
 
   // Clicking the icon opens the habit file.
   const left = wrap.createEl('div', { cls: 'habit-info-left' });
@@ -1088,8 +1098,9 @@ class HabitDashboardView extends ItemView {
     const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
 
     if (this._dashboardMode === 'week') {
+      this._buildMonthlyXP(scroll, habits);
       this._buildWeeklyView(scroll, habits);
-      this._buildStreakBar(scroll, habits);
+      this._buildStreakBar(scroll, habits, false);
       this._applyDashboardSearch(scroll);
       return;
     }
@@ -1261,11 +1272,21 @@ class HabitDashboardView extends ItemView {
     }
   }
 
-  _buildStreakBar(root, habits) {
-    const { streak } = calcOverallData(habits);
+  _buildMonthlyXP(root, habits) {
     const monthly = calcOverallMonthlyLevel(habits);
-    const bestHabit = habits.reduce((best, habit) => habit.streakBest > (best?.streakBest ?? 0) ? habit : best, null);
     const overall = calcOverallLevel(habits);
+    const xp = root.createEl('div', { cls: 'hr-dashboard-xp' });
+    xp.createEl('div', { cls: 'hsb-monthly-label hsb-xp-primary',
+      text: `${hrNow().format('MMMM')} XP · Level ${monthly.level} · ${Math.max(0, monthly.xpNeeded - monthly.xp).toFixed(1)} XP to next level` });
+    xp.createEl('div', { cls: 'hsb-monthly-bg' })
+      .createEl('div', { cls: 'hsb-monthly-fill', attr: { style: `width:${(monthly.xp/monthly.xpNeeded*100).toFixed(1)}%` } });
+    xp.createEl('div', { cls: 'hsb-overall-label', text: `Monthly progress  ${monthly.xp.toFixed(1)} / ${monthly.xpNeeded} XP` });
+    xp.createEl('div', { cls: 'hsb-lifetime-label', text: `Lifetime · Level ${overall.level} · ${Math.round(overall.xp)} / ${overall.xpNeeded} XP` });
+  }
+
+  _buildStreakBar(root, habits, includeMonthlyXP = true) {
+    const { streak } = calcOverallData(habits);
+    const bestHabit = habits.reduce((best, habit) => habit.streakBest > (best?.streakBest ?? 0) ? habit : best, null);
     const bar = root.createEl('section', { cls: 'habit-streak-bar' });
     const streakCard = bar.createEl('div', { cls: 'hr-streak-highlight' });
     streakCard.createEl('span', { cls: 'hr-streak-icon', text: '✦' });
@@ -1277,14 +1298,7 @@ class HabitDashboardView extends ItemView {
     const bestProgress = bestHabit?.streakBest
       ? Math.min(bestHabit.streak / bestHabit.streakBest * 100, 100) : 0;
     streakCard.createEl('span', { cls: 'hr-streak-percent', text: `${Math.round(bestProgress)}%` });
-
-    const xp = bar.createEl('div', { cls: 'hr-dashboard-xp' });
-    xp.createEl('div', { cls: 'hsb-monthly-label hsb-xp-primary',
-      text: `${hrNow().format('MMMM')} XP · Level ${monthly.level} · ${Math.max(0, monthly.xpNeeded - monthly.xp).toFixed(1)} XP to next level` });
-    xp.createEl('div', { cls: 'hsb-monthly-bg' })
-      .createEl('div', { cls: 'hsb-monthly-fill', attr: { style: `width:${(monthly.xp/monthly.xpNeeded*100).toFixed(1)}%` } });
-    xp.createEl('div', { cls: 'hsb-overall-label', text: `Monthly progress  ${monthly.xp.toFixed(1)} / ${monthly.xpNeeded} XP` });
-    xp.createEl('div', { cls: 'hsb-lifetime-label', text: `Lifetime · Level ${overall.level} · ${Math.round(overall.xp)} / ${overall.xpNeeded} XP` });
+    if (includeMonthlyXP) this._buildMonthlyXP(bar, habits);
   }
 
   // Static card used for due slots and on iOS, where hover is unavailable.
@@ -1341,6 +1355,7 @@ class HabitDashboardView extends ItemView {
 
     const collapse = () => {
       expanded = false;
+      wrapper.closest('.habit-dashboard-entry')?.classList.remove('is-expanded');
       expandEl.classList.remove('visible');
       compactEl.classList.remove('hidden');
       setTimeout(() => expandEl.empty(), 280);
@@ -1348,6 +1363,7 @@ class HabitDashboardView extends ItemView {
     const expand = () => {
       if (expanded) return;
       expanded = true;
+      wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
       renderExpanded();
       compactEl.classList.add('hidden');
       requestAnimationFrame(() => expandEl.classList.add('visible'));
@@ -1383,7 +1399,7 @@ class HabitDashboardView extends ItemView {
       }));
     };
 
-    const renderExpanded = () => {
+    const renderExpanded = (collapse = () => {}) => {
       expandEl.empty();
       const card  = expandEl.createEl('div', { cls: 'habit-card' });
       const inner = card.createEl('div', { cls: 'habit-card-inner' });
@@ -1416,7 +1432,7 @@ class HabitDashboardView extends ItemView {
               });
             }
           },
-          { app: this.app, nonNegotiables: s.nonNegotiables });
+          { app: this.app, nonNegotiables: s.nonNegotiables, onCollapse: collapse });
         inner.appendChild(infoEl);
       };
       reRenderInfo();
@@ -1561,7 +1577,7 @@ class HabitDashboardView extends ItemView {
               this.plugin._refreshDashboards();
             });
           } : null,
-          { app: this.app, penalty: displayPenalty, windDown, nonNegotiables: s.nonNegotiables });
+          { app: this.app, penalty: displayPenalty, windDown, nonNegotiables: s.nonNegotiables, onCollapse: collapse });
         inner.appendChild(infoEl);
       };
       reRenderInfo();
