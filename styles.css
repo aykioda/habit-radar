@@ -151,11 +151,17 @@ body {
   margin-top: 2px;
 }
 
+.hsb-monthly-label.hsb-xp-primary {
+  font-size: 12px;
+  color: var(--hr-accent);
+}
+
 .hsb-monthly-bg {
-  height: 5px;
+  height: 9px;
   border-radius: 3px;
   background: var(--hr-track);
   overflow: hidden;
+  margin-top: 2px;
 }
 
 .hsb-monthly-fill {
@@ -163,6 +169,31 @@ body {
   border-radius: 3px;
   background: var(--hr-accent-2);
   transition: width .4s ease;
+}
+
+.hsb-lifetime-label {
+  font-size: 9px;
+  color: var(--hr-text-faint);
+  margin-top: 2px;
+}
+
+.hsb-nn-risk {
+  color: var(--hr-danger);
+  font-size: 10px;
+  font-weight: 700;
+  margin-top: 3px;
+}
+
+.hsb-water-add {
+  align-self: flex-start;
+  margin-top: 3px;
+  border: 1px solid var(--hr-border);
+  border-radius: 999px;
+  background: var(--hr-surface-2);
+  color: var(--hr-text);
+  padding: 2px 8px;
+  font-size: 10px;
+  cursor: pointer;
 }
 
 /* ── Section labels ─────────────────────────────────────────── */
