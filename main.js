@@ -6,7 +6,7 @@ const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, MarkdownR
 let TZ_OFFSET_MIN = null;
 function hrNow() { return TZ_OFFSET_MIN == null ? moment() : moment().utcOffset(TZ_OFFSET_MIN); }
 
-/* ── Constants ──────────────────────────────────────────────── */
+/* ── Constants ─────────────────────────────────────────────── */
 const VIEW_TYPE_DASHBOARD  = 'habit-dashboard-view';
 const DATE_FMT             = 'YYYY-MM-DD';
 const SLOT_BUFFER_MINS     = 5;   // grace window around a slot's edges
