@@ -110,28 +110,12 @@ body {
 }
 
 .hr-day-date {
-  margin-bottom: 6px;
-  color: var(--hr-text-muted);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: .13em;
-  text-transform: uppercase;
-}
-
-.hr-day-copy h1 {
-  margin: 0;
+  margin-bottom: 0;
   color: var(--hr-text);
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(24px, 6vw, 32px);
-  line-height: 1.15;
-}
-
-.hr-day-copy p {
-  margin: 5px 0 0;
-  color: var(--hr-text-muted);
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 13px;
-  font-style: italic;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: .02em;
 }
 
 .hr-day-progress {
@@ -161,17 +145,16 @@ body {
   font-weight: 800;
 }
 
-.hr-nn-summary,
-.hr-water-card {
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--hr-border);
-  border-radius: 13px;
-  background: var(--hr-surface);
+.hr-nn-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
 }
 
-.hr-nn-summary {
-  border-left: 3px solid var(--hr-warn);
+.hr-nn-summary .hr-widget-heading {
+  flex: 0 0 auto;
+  gap: 5px;
 }
 
 .hr-widget-heading {
@@ -189,7 +172,7 @@ body {
 
 .hr-widget-progress {
   height: 5px;
-  margin-top: 8px;
+  margin-top: 0;
   overflow: hidden;
   border-radius: 999px;
   background: var(--hr-track);
@@ -203,7 +186,7 @@ body {
 }
 
 .hr-nn-risk {
-  margin: 7px 0 0;
+  margin: 0;
   color: var(--hr-danger);
   font-size: 11px;
   font-weight: 700;
@@ -212,39 +195,42 @@ body {
 .hr-water-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  margin: 0 0 8px;
 }
 
 .hr-water-icon {
-  display: grid;
-  width: 38px;
-  height: 38px;
+  display: block;
   flex: 0 0 auto;
-  place-items: center;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--hr-accent) 17%, transparent);
-  font-size: 17px;
+  font-size: 14px;
 }
 
 .hr-water-content {
-  flex: 1;
+  flex: 1 1 80px;
   min-width: 0;
 }
 
+.hr-water-card > .hr-widget-heading {
+  flex: 0 0 auto;
+}
+
+.hr-water-content .hr-widget-progress {
+  min-width: 36px;
+}
+
 .hr-water-multiplier {
-  margin-top: 5px;
   color: var(--hr-text-muted);
   font-size: 10px;
 }
 
 .hr-water-add {
   flex: 0 0 auto;
-  border: 1px solid var(--hr-border);
-  border-radius: 999px;
-  padding: 6px 10px;
-  background: var(--hr-surface-2);
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: var(--hr-track);
   color: var(--hr-text);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -252,63 +238,52 @@ body {
 /* ── Streak and XP highlight ───────────────────────────────── */
 .habit-streak-bar {
   display: grid;
-  gap: 10px;
-  margin-top: 18px;
+  gap: 5px;
+  margin-top: 10px;
 }
 
 .hr-streak-highlight {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 13px 14px;
-  border: 1px solid color-mix(in srgb, var(--hr-accent) 35%, var(--hr-border));
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--hr-accent) 9%, var(--hr-surface));
+  gap: 6px;
+  padding: 4px 0;
 }
 
 .hr-streak-icon {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--hr-accent) 18%, transparent);
+  display: none;
   color: var(--hr-accent);
-  font-size: 19px;
+  font-size: 14px;
 }
 
 .hr-streak-copy {
-  display: grid;
+  display: flex;
+  align-items: baseline;
   flex: 1;
-  gap: 3px;
+  gap: 7px;
 }
 
 .hr-streak-copy strong {
   color: var(--hr-text);
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 15px;
+  font-size: 12px;
 }
 
 .hr-streak-copy span {
   color: var(--hr-text-muted);
-  font-size: 10px;
+  font-size: 9px;
 }
 
 .hr-streak-percent {
   color: var(--hr-accent);
-  font-size: 14px;
+  font-size: 10px;
   font-weight: 800;
 }
 
 .hr-dashboard-xp {
-  padding: 10px 12px;
-  border: 1px solid var(--hr-border);
-  border-radius: 11px;
-  background: var(--hr-surface);
+  padding: 5px 0;
 }
 
 .habit-dashboard-scroll > .hr-dashboard-xp {
-  margin-bottom: 8px;
+  margin-bottom: 2px;
 }
 
 .hsb-overall-label {
@@ -387,48 +362,80 @@ body {
 
 .hr-week-view {
   display: grid;
-  gap: 7px;
+  grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 6px 12px;
 }
 
 .hr-week-view .habit-section-label {
+  grid-column: 1 / -1;
   margin: 0 0 2px;
 }
 
-.hr-week-day {
-  padding: 11px 12px;
-  border: 1px solid var(--hr-border);
-  border-radius: 11px;
-  background: var(--hr-surface);
-}
-
-.hr-week-day.is-today {
-  border-color: color-mix(in srgb, var(--hr-accent) 55%, var(--hr-border));
-}
-
-.hr-week-day-heading {
+.hr-week-habit-title {
+  position: sticky;
+  top: 0;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--hr-text-muted);
-  font-size: 10px;
-}
-
-.hr-week-day-heading strong {
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  overflow: hidden;
+  background: var(--background-primary);
   color: var(--hr-text);
-  font-size: 12px;
-}
-
-.hr-week-count {
-  margin-left: auto;
-  color: var(--hr-accent);
-  font-weight: 750;
-}
-
-.hr-week-habits {
-  margin-top: 7px;
-  color: var(--hr-text-muted);
   font-size: 10px;
-  line-height: 1.5;
+}
+
+.hr-week-habit {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) minmax(44px, auto);
+  align-items: start;
+  gap: 0 8px;
+}
+
+.hr-week-habit-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hr-week-beads {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.hr-week-bead {
+  display: flex;
+  min-height: 19px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--hr-track);
+  color: var(--hr-text-muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.hr-week-bead.is-done {
+  background: color-mix(in srgb, var(--hr-accent) 65%, var(--hr-track));
+  color: #000;
+}
+
+.hr-week-bead.is-off {
+  opacity: .35;
+}
+
+.hr-week-bead.is-today {
+  outline: 1px solid var(--hr-accent);
+  outline-offset: 1px;
+}
+
+.hr-week-streak-bead {
+  min-height: 23px;
+  background: color-mix(in srgb, var(--hr-accent) 16%, var(--hr-track));
+  color: var(--hr-accent);
+  font-size: 10px;
 }
 
 /* ── Section labels ─────────────────────────────────────────── */
@@ -444,7 +451,7 @@ body {
 
 .habit-dashboard-entry {
   position: relative;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .habit-dashboard-entry.is-expanded {
@@ -558,15 +565,6 @@ body {
   white-space: nowrap;
 }
 
-.habit-card-subtitle {
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--hr-text-muted);
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .habit-nn-badge,
 .subchip-nn-marker {
   flex: 0 0 auto;
@@ -602,38 +600,6 @@ body {
   flex: 0 0 auto;
   color: var(--hr-text-muted);
   font-size: 10px;
-}
-
-.habit-week-strip {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.habit-week-day {
-  display: grid;
-  width: 16px;
-  height: 16px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--hr-track);
-  color: var(--hr-text-muted);
-  font-size: 9px;
-  font-weight: 700;
-}
-
-.habit-week-day.is-off {
-  opacity: .35;
-}
-
-.habit-week-day.is-done {
-  background: color-mix(in srgb, var(--hr-accent) 65%, var(--hr-track));
-  color: var(--hr-on-accent);
-}
-
-.habit-week-day.is-today {
-  outline: 1px solid var(--hr-accent);
-  outline-offset: 1px;
 }
 
 .habit-dashboard-view .habit-countdown {
@@ -1543,16 +1509,6 @@ body {
     grid-template-columns: 30px minmax(0, 1fr) auto;
     gap: 7px;
     padding: 10px;
-  }
-
-  .habit-week-strip {
-    gap: 3px;
-  }
-
-  .habit-week-day {
-    width: 17px;
-    height: 17px;
-    font-size: 8px;
   }
 
   .hr-water-card {
