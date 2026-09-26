@@ -904,9 +904,9 @@ function openHabitFile(app, file) {
 }
 
 /* ── Settings tab ───────────────────────────────────────────── */
-/* ── Sub-habit chips (side by side) ─────────────────────────── */
+/* ── Expanded sub-habit checklist ───────────────────────────── */
 function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {}) {
-  const wrap    = domEl('div', 'habit-subchips');
+  const wrap    = domEl('div', 'habit-subchips habit-subtasks-list');
   const allDone = doneSlots.size >= slots.length;
   const nonNegotiables = new Set(opts.nonNegotiables || []);
 
@@ -918,11 +918,15 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
     const nonNegotiable = nonNegotiables.has(`${h.file.path}::${slot.id}`)
       || nonNegotiables.has(`${h.file.path}::${i}`);
 
-    const chip   = wrap.createEl('div', { cls: 'habit-subchip habit-xp-toast-host'
+    const chip   = wrap.createEl('div', { cls: 'habit-subchip habit-subtask-row habit-xp-toast-host'
       + (isDone ? ' subchip-done' : '') + (locked ? ' subchip-locked' : '')
       + (nonNegotiable ? ' subchip-non-negotiable' : '') });
     const nameEl = chip.createEl('span', { cls: 'subchip-name', text: name });
-    if (nonNegotiable) chip.createEl('span', { cls: 'subchip-nn-marker', text: 'Required' });
+    if (nonNegotiable) {
+      const marker = chip.createEl('span', { cls: 'subchip-nn-marker', text: '🎯' });
+      marker.setAttribute('title', 'Non-negotiable');
+      marker.setAttribute('aria-label', 'Non-negotiable');
+    }
     if (slot.action && opts.app) {
       nameEl.addClass('subchip-action');
       nameEl.createEl('span', { cls: 'subchip-action-icon', text: actionLabel(slot.action) });
@@ -998,6 +1002,23 @@ function buildCompactRow(h, liveState, opts = {}) {
     text: `🔥 ${streak}`,
     attr: { title: `${streak} day streak` },
   });
+  const week = details.createEl('div', { cls: 'habit-card-week', attr: { 'aria-label': 'This week' } });
+  const weekStart = hrNow().startOf('isoWeek');
+  const today = hrNow();
+  Array.from({ length: 7 }, (_, offset) => weekStart.clone().add(offset, 'days')).forEach(date => {
+    const active = h.activeDays.includes(date.day());
+    const complete = active && h.instanceSet.has(date.format(DATE_FMT));
+    const isToday = date.isSame(today, 'day');
+    const marker = week.createEl('span', {
+      cls: 'habit-week-marker' + (!active ? ' is-off' : '') + (complete ? ' is-done' : '')
+        + (isToday ? ' is-today' : ''),
+      attr: {
+        title: `${date.format('dddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}`,
+        'aria-label': `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}`,
+      },
+    });
+    marker.setAttribute('role', 'img');
+  });
   if (countdown) details.createEl('span', { cls: 'habit-countdown', text: `◷ ${countdown}` });
   return row;
 }
@@ -1051,6 +1072,7 @@ function buildInfoPanel(h, liveState, doneSlots, onSegPress, opts = {}) {
 
   if (h.todayActive && h.slots.length > 0) {
     const right = wrap.createEl('div', { cls: 'habit-info-right' });
+    right.createEl('div', { cls: 'habit-subtasks-heading', text: 'Subtasks' });
     right.appendChild(buildSubHabitChips(h, liveState, h.slots, doneSlots, onSegPress, {
       penalty: opts.penalty,
       app: opts.app,

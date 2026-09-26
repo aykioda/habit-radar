@@ -602,8 +602,38 @@ body {
   font-size: 10px;
 }
 
-.habit-dashboard-view .habit-countdown {
+.habit-card-week {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
+}
+
+.habit-week-marker {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border: 1px solid var(--hr-text-faint);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.habit-week-marker.is-done {
+  border-color: var(--hr-accent);
+  background: var(--hr-accent);
+}
+
+.habit-week-marker.is-off {
+  opacity: .28;
+}
+
+.habit-week-marker.is-today {
+  outline: 1px solid var(--hr-accent);
+  outline-offset: 2px;
+}
+
+.habit-dashboard-view .habit-countdown {
+  flex: 0 0 auto;
 }
 
 .habit-dashboard-view .habit-timeless-wrapper {
@@ -772,12 +802,21 @@ body {
   flex: 0 0 auto;
   width: 64px;
 }
-/* Right: sub-habit chips take remaining space and wrap; never clip. */
+/* Subtask checklist fills the expanded card below its summary. */
 .habit-info-right {
-  flex: 1 1 200px;
+  flex: 1 1 100%;
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 7px;
   min-width: 0;
+}
+
+.habit-subtasks-heading {
+  color: var(--hr-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
 }
 .habit-warn {
   font-size: 9px;
@@ -863,21 +902,28 @@ body {
   font-weight: 600;
 }
 
-/* ── Sub-habit chips (side by side) ─────────────────────────── */
+/* ── Expanded sub-habit checklist ────────────────────────────── */
 .habit-subchips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
 }
 .habit-subchip {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  width: 100%;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 5px 7px;
   border: 1px solid var(--hr-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--hr-surface-2);
+}
+.habit-subtask-row .subchip-name {
+  flex: 1;
+  min-width: 0;
 }
 .habit-subchip.subchip-done { opacity: .55; }
 .habit-subchip.subchip-locked { opacity: .45; }
@@ -896,13 +942,18 @@ body {
 .subchip-check { font-size: 13px; font-weight: 700; color: var(--hr-accent); }
 .subchip-lock { font-size: 12px; opacity: .8; }
 .subchip-btn {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  place-items: center;
   background: var(--hr-accent);
   border: none;
-  border-radius: 6px;
+  border-radius: 5px;
   color: #000;
   font-size: 11px;
   font-weight: 700;
-  padding: 2px 8px;
+  padding: 0;
   cursor: pointer;
   transition: background .12s;
 }
