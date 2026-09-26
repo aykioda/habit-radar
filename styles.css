@@ -356,10 +356,10 @@ body {
 
 .hr-week-grid {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) repeat(7, minmax(30px, 38px));
+  grid-template-columns: 30px repeat(7, minmax(27px, 1fr));
   align-items: center;
-  gap: 5px 6px;
-  min-width: 380px;
+  gap: 5px 2px;
+  min-width: 245px;
 }
 
 .hr-week-header {
@@ -376,11 +376,7 @@ body {
 }
 
 .hr-week-habit-heading {
-  overflow: hidden;
-  color: var(--hr-text-muted);
-  font-size: 9px;
-  font-weight: 700;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .hr-week-day-heading {
@@ -408,60 +404,97 @@ body {
 }
 
 .hr-week-habit {
-  display: contents;
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: inherit;
+  align-items: center;
+  gap: inherit;
+}
+
+.hr-week-habit::before {
+  content: '';
+  position: absolute;
+  left: 32px;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: var(--hr-track);
 }
 
 .hr-week-habit-title {
-  position: sticky;
+  grid-column: 1;
+  grid-row: 1;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 5px;
-  min-width: 0;
-  min-height: 28px;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 27px;
   overflow: hidden;
+}
+
+.hr-week-habit-link {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border-radius: 50%;
   color: var(--hr-text);
-  font-size: 10px;
+  font-size: 16px;
+  text-decoration: none;
 }
 
-.hr-week-habit-title strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hr-week-streak {
-  flex: 0 0 auto;
+.hr-week-habit-link:hover,
+.hr-week-habit-link:focus-visible {
+  background: var(--hr-surface-2);
   color: var(--hr-accent);
-  font-size: 8px;
 }
 
 .hr-week-day-mark {
+  position: relative;
+  grid-row: 1;
+  z-index: 1;
   display: grid;
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
+  box-sizing: border-box;
   place-self: center;
   place-items: center;
-  border: 1px solid var(--hr-border);
+  border: 1px solid var(--hr-text-faint);
   border-radius: 50%;
-  background: var(--hr-track);
-  color: var(--hr-text-muted);
-  font-size: 9px;
+  background: var(--background-primary);
+  color: #000;
+  font-size: 8px;
   font-weight: 700;
+  line-height: 1;
 }
 
 .hr-week-day-mark.is-done {
   border-color: var(--hr-accent);
   background: var(--hr-accent);
-  color: #000;
 }
 
 .hr-week-day-mark.is-off {
   opacity: .35;
 }
 
+.hr-week-day-mark.is-future {
+  border-color: var(--hr-text-faint);
+  background: var(--hr-track);
+  opacity: .35;
+}
+
 .hr-week-day-mark.is-today {
   outline: 1px solid var(--hr-accent);
   outline-offset: 2px;
+}
+
+.hr-week-day-mark.is-streak-end {
+  border-color: var(--hr-accent);
+  background: var(--hr-accent);
+  color: #000;
 }
 
 /* ── Section labels ─────────────────────────────────────────── */
@@ -491,6 +524,8 @@ body {
   min-height: 68px;
   margin-bottom: 2px;
   contain: layout;
+  box-sizing: border-box;
+  transition: height .16s ease;
 }
 
 .habit-timeless-compact-wrap {
@@ -908,8 +943,12 @@ body {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: row;
+  grid-auto-rows: minmax(32px, auto);
+  align-content: start;
   align-items: start;
   gap: 5px;
+  min-width: 0;
   width: 100%;
 }
 
@@ -920,10 +959,12 @@ body {
 }
 
 .habit-subchip {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
+  min-width: 0;
   min-height: 32px;
   box-sizing: border-box;
   padding: 5px 7px;

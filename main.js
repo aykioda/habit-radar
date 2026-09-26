@@ -487,6 +487,7 @@ function domEl(tag, cls = '') {
 function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
   let expanded = false;
   let cleanupTimer, stackingTimer;
+  const compactHeight = wrapper.offsetHeight || 68;
   const collapse = () => {
     if (!expanded) return;
     expanded = false;
@@ -498,6 +499,7 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
     }, 130);
     expandEl.classList.remove('visible');
     compactEl.classList.remove('hidden');
+    wrapper.style.height = `${compactHeight}px`;
     cleanupTimer = setTimeout(() => {
       if (!expanded) expandEl.empty();
     }, 220);
@@ -510,7 +512,11 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
     wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
     renderExpanded(collapse);
     compactEl.classList.add('hidden');
-    requestAnimationFrame(() => expandEl.classList.add('visible'));
+    requestAnimationFrame(() => {
+      if (!expanded) return;
+      expandEl.classList.add('visible');
+      wrapper.style.height = `${Math.max(compactHeight, expandEl.scrollHeight)}px`;
+    });
   };
   if (Platform.isMobileApp) {
     compactEl.addEventListener('click', () => (expanded ? collapse() : expand()));
@@ -1229,7 +1235,7 @@ class HabitDashboardView extends ItemView {
     const scroll = week.createEl('div', { cls: 'hr-week-scroll' });
     const grid = scroll.createEl('div', { cls: 'hr-week-grid' });
     const header = grid.createEl('div', { cls: 'hr-week-header' });
-    header.createEl('span', { cls: 'hr-week-habit-heading', text: 'Habit' });
+    header.createEl('span', { cls: 'hr-week-habit-heading', text: ' ' });
     dates.forEach(date => {
       const day = header.createEl('div', {
         cls: 'hr-week-day-heading' + (date.isSame(today, 'day') ? ' is-today' : ''),
@@ -1245,29 +1251,36 @@ class HabitDashboardView extends ItemView {
         const row = grid.createEl('article', { cls: 'hr-week-habit dashboard-searchable' });
         row.setAttribute('data-search', [habit.label, ...habit.slots.map(slot => slot.name)].join(' ').toLowerCase());
         const title = row.createEl('div', { cls: 'hr-week-habit-title' });
-        title.createEl('span', { text: habit.icon });
-        title.createEl('strong', { text: habit.label });
+        const habitLink = title.createEl('a', {
+          cls: 'hr-week-habit-link',
+          text: habit.icon,
+          attr: { href: '#', title: `Open ${habit.label}`, 'aria-label': `Open ${habit.label}` },
+        });
+        habitLink.onclick = event => {
+          event.preventDefault();
+          openHabitFile(this.app, habit.file);
+        };
         const streak = currentStreakDisplay(
           habit.streakCurrent, habit.lastCompletedDate, habit.activeDays, habit.todayKey, habit.streakSchedule);
-        if (streak) {
-          const streakLabel = title.createEl('span', {
-            cls: 'hr-week-streak',
-            text: `🔥${streak}`,
-            attr: { title: `${streak} day streak`, 'aria-label': `${streak} day streak` },
-          });
-          streakLabel.setAttribute('role', 'img');
-        }
+        const streakEnd = streak
+          ? dates.findIndex(date => date.format(DATE_FMT) === habit.lastCompletedDate)
+          : -1;
         dates.forEach(date => {
           const active = habit.activeDays.includes(date.day());
           const complete = active && habit.instanceSet.has(date.format(DATE_FMT));
           const future = date.isAfter(today, 'day');
+          const dayIndex = dates.indexOf(date);
+          const isStreakEnd = dayIndex === streakEnd;
           const bead = row.createEl('span', {
             cls: 'hr-week-day-mark' + (!active ? ' is-off' : '') + (complete ? ' is-done' : '')
+              + (future ? ' is-future' : '')
+              + (isStreakEnd ? ' is-streak-end' : '')
               + (date.isSame(today, 'day') ? ' is-today' : ''),
-            text: complete ? '✓' : future && active ? '·' : '',
+            text: isStreakEnd ? String(streak) : '',
             attr: {
-              title: `${date.format('ddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}`,
-              'aria-label': `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}`,
+              style: `grid-column:${dayIndex + 2}`,
+              title: `${date.format('ddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}${isStreakEnd ? ` · ${streak} day streak` : ''}`,
+              'aria-label': `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}${isStreakEnd ? `, end of ${streak} day streak` : ''}`,
             },
           });
           bead.setAttribute('role', 'img');
