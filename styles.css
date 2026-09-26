@@ -25,6 +25,7 @@ body {
   --hr-cooldown-border: rgba(150, 110, 240, .28);
 }
 
+.theme-light {
   --hr-surface:       color-mix(in srgb, var(--background-primary, #ffffff) 96%, #000);
   --hr-surface-2:     color-mix(in srgb, var(--background-primary, #f0f1f4) 91%, #000);
   --hr-track:         color-mix(in srgb, var(--background-primary, #e2e4e9) 86%, #000);
