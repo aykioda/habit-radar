@@ -1,6 +1,6 @@
 'use strict';
 
-const { Plugin, ItemView, Platform, Notice, MarkdownRenderChild, Modal, FuzzySuggestModal, TFile, moment } = require('obsidian');
+const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, MarkdownRenderChild, Modal, FuzzySuggestModal, TFile, moment } = require('obsidian');
 
 // Optional timezone override in minutes; null uses device local time.
 let TZ_OFFSET_MIN = null;
@@ -1024,6 +1024,10 @@ class HabitDashboardView extends ItemView {
     this._animating    = false;
     this._pressingMap  = new Map();
   }
+  getViewType() { return VIEW_TYPE_DASHBOARD; }
+  getDisplayText() { return 'Habit Dashboard'; }
+  getIcon() { return 'layout-dashboard'; }
+
   async _render() {
     await this.plugin.metadataReady;
     const sequence = (this._renderSequence || 0) + 1;
@@ -1760,6 +1764,7 @@ class HabitRadarPlugin extends Plugin {
     await this.loadSettings();
 
     this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
+    this.addSettingTab(new HabitRadarSettingTab(this.app, this));
     this.addRibbonIcon('layout-dashboard', 'Open Habit Dashboard', () => this._openDashboard());
     this.addCommand({
       id: 'open-habit-dashboard',
@@ -2282,6 +2287,209 @@ class HabitRadarPlugin extends Plugin {
     child.register(() => { clearTimeout(timer); this.app.vault.offref(evtRef); });
 
     await render();
+  }
+}
+
+class HabitRadarSettingTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+    containerEl.createEl('h2', { text: 'Habit Radar Settings' });
+
+    new Setting(containerEl)
+      .setName('Habit folder')
+      .setDesc('Folder containing your habit Markdown files.')
+      .addText(text => text
+        .setPlaceholder('habits')
+        .setValue(this.plugin.settings.habitFolder)
+        .onChange(async value => {
+          this.plugin.settings.habitFolder = value.trim().replace(/^\/+|\/+$/g, '');
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Cooldown start')
+      .setDesc('Start of the cooldown period, in 24-hour HH:MM format.')
+      .addText(text => text
+        .setPlaceholder('22:30')
+        .setValue(this.plugin.settings.cooldownStart)
+        .onChange(async value => {
+          if (!isValidTime(value)) {
+            new Notice('Habit Radar: enter a valid cooldown start time (HH:MM).');
+            return;
+          }
+          this.plugin.settings.cooldownStart = value;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Cooldown end')
+      .setDesc('End of the cooldown period, in 24-hour HH:MM format.')
+      .addText(text => text
+        .setPlaceholder('05:30')
+        .setValue(this.plugin.settings.cooldownEnd)
+        .onChange(async value => {
+          if (!isValidTime(value)) {
+            new Notice('Habit Radar: enter a valid cooldown end time (HH:MM).');
+            return;
+          }
+          this.plugin.settings.cooldownEnd = value;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Timezone offset')
+      .setDesc('UTC offset in hours (for example, -5 or 5.5). Leave blank to use device time.')
+      .addText(text => text
+        .setPlaceholder('Use device time')
+        .setValue(this.plugin.settings.tzOffset)
+        .onChange(async value => {
+          const offset = parseTimezoneOffset(value);
+          if (Number.isNaN(offset)) {
+            new Notice('Habit Radar: timezone offset must be between -12 and 14 hours.');
+            return;
+          }
+          this.plugin.settings.tzOffset = value.trim();
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Enable water bonus')
+      .setDesc('Use water logged in the daily note to increase XP.')
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.waterEnabled)
+        .onChange(async value => {
+          this.plugin.settings.waterEnabled = value;
+          await this.plugin.saveSettings();
+          this.display();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Daily note folder')
+      .setDesc('Folder for daily notes; leave blank if notes are in the vault root.')
+      .addText(text => text
+        .setPlaceholder('Daily')
+        .setValue(this.plugin.settings.dailyNoteFolder)
+        .onChange(async value => {
+          this.plugin.settings.dailyNoteFolder = value.trim().replace(/^\/+|\/+$/g, '');
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Daily note date format')
+      .setDesc('Moment.js date format used to find the daily note.')
+      .addText(text => text
+        .setPlaceholder('YYYY-MM-DD')
+        .setValue(this.plugin.settings.dailyNoteFormat)
+        .onChange(async value => {
+          this.plugin.settings.dailyNoteFormat = value.trim() || DEFAULT_SETTINGS.dailyNoteFormat;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Water property')
+      .setDesc('Frontmatter property containing the amount of water in millilitres.')
+      .addText(text => text
+        .setPlaceholder('water')
+        .setValue(this.plugin.settings.waterProperty)
+        .onChange(async value => {
+          this.plugin.settings.waterProperty = value.trim() || DEFAULT_SETTINGS.waterProperty;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    this.addNumberSetting(containerEl, 'Water per command (ml)', 'Amount added by the Add water command and dashboard button.', 'waterIncrement', 1);
+    this.addNumberSetting(containerEl, 'Water scale (ml)', 'Water amount that provides a 1× XP multiplier increase.', 'waterScale', 1);
+    this.addNumberSetting(containerEl, 'Maximum water multiplier', 'Maximum XP multiplier from water.', 'waterCapMult', 1);
+
+    new Setting(containerEl)
+      .setName('Flex Mode start')
+      .setDesc('First date of the planned Flex Mode period (YYYY-MM-DD).')
+      .addText(text => {
+        text.inputEl.type = 'date';
+        text.setValue(this.plugin.settings.flexStart);
+        text.onChange(async value => {
+          this.plugin.settings.flexStart = value;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName('Flex Mode end')
+      .setDesc('Last date of the planned Flex Mode period (YYYY-MM-DD).')
+      .addText(text => {
+        text.inputEl.type = 'date';
+        text.setValue(this.plugin.settings.flexEnd);
+        text.onChange(async value => {
+          this.plugin.settings.flexEnd = value;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName('Non-negotiable sub-habits')
+      .setDesc('If any selected sub-habit is incomplete after cooldown, that day’s monthly XP is removed.');
+    const nonNegotiableList = containerEl.createEl('div', { cls: 'habit-nn-list' });
+    this.renderNonNegotiables(nonNegotiableList).catch(err => {
+      console.error('[HabitRadar] unable to load non-negotiable settings:', err);
+      new Notice('Habit Radar: could not load non-negotiable sub-habits.');
+    });
+  }
+
+  async renderNonNegotiables(containerEl) {
+    const subHabits = await this.plugin.listAllSubHabits();
+    containerEl.empty();
+    if (!subHabits.length) {
+      containerEl.createEl('p', { text: 'No sub-habits found in the selected habit folder.' });
+      return;
+    }
+
+    const selected = new Set(this.plugin.settings.nonNegotiables || []);
+    for (const subHabit of subHabits) {
+      const label = containerEl.createEl('label', { cls: 'habit-nn-item' });
+      const checkbox = label.createEl('input', { attr: { type: 'checkbox' } });
+      checkbox.checked = selected.has(subHabit.key);
+      label.createEl('span', { text: subHabit.label });
+      checkbox.onchange = async () => {
+        if (checkbox.checked) selected.add(subHabit.key);
+        else selected.delete(subHabit.key);
+        this.plugin.settings.nonNegotiables = [...selected];
+        await this.plugin.saveSettings();
+        this.plugin._refreshDashboards();
+      };
+    }
+  }
+
+  addNumberSetting(containerEl, name, description, key, minimum) {
+    new Setting(containerEl)
+      .setName(name)
+      .setDesc(description)
+      .addText(text => text
+        .setValue(String(this.plugin.settings[key]))
+        .onChange(async value => {
+          const number = Number(value);
+          if (!Number.isFinite(number) || number < minimum) {
+            new Notice(`Habit Radar: ${name} must be at least ${minimum}.`);
+            return;
+          }
+          this.plugin.settings[key] = number;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
   }
 }
 
