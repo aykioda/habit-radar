@@ -486,17 +486,27 @@ function domEl(tag, cls = '') {
 // Expand on hover/tap and collapse when the pointer leaves.
 function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
   let expanded = false;
+  let cleanupTimer, stackingTimer;
   const collapse = () => {
     if (!expanded) return;
     expanded = false;
-    wrapper.closest('.habit-dashboard-entry')?.classList.remove('is-expanded');
+    const entry = wrapper.closest('.habit-dashboard-entry');
+    clearTimeout(cleanupTimer);
+    clearTimeout(stackingTimer);
+    stackingTimer = setTimeout(() => {
+      if (!expanded) entry?.classList.remove('is-expanded');
+    }, 130);
     expandEl.classList.remove('visible');
     compactEl.classList.remove('hidden');
-    setTimeout(() => expandEl.empty(), 520);
+    cleanupTimer = setTimeout(() => {
+      if (!expanded) expandEl.empty();
+    }, 220);
   };
   const expand = () => {
     if (expanded) return;
     expanded = true;
+    clearTimeout(cleanupTimer);
+    clearTimeout(stackingTimer);
     wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
     renderExpanded(collapse);
     compactEl.classList.add('hidden');
@@ -994,32 +1004,10 @@ function buildCompactRow(h, liveState, opts = {}) {
     }
   }
 
-  const details = row.createEl('div', { cls: 'habit-card-details' });
-  const streak = currentStreakDisplay(
-    liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey, liveState.streakSchedule);
-  details.createEl('span', {
-    cls: 'habit-card-streak',
-    text: `🔥 ${streak}`,
-    attr: { title: `${streak} day streak` },
-  });
-  const week = details.createEl('div', { cls: 'habit-card-week', attr: { 'aria-label': 'This week' } });
-  const weekStart = hrNow().startOf('isoWeek');
-  const today = hrNow();
-  Array.from({ length: 7 }, (_, offset) => weekStart.clone().add(offset, 'days')).forEach(date => {
-    const active = h.activeDays.includes(date.day());
-    const complete = active && h.instanceSet.has(date.format(DATE_FMT));
-    const isToday = date.isSame(today, 'day');
-    const marker = week.createEl('span', {
-      cls: 'habit-week-marker' + (!active ? ' is-off' : '') + (complete ? ' is-done' : '')
-        + (isToday ? ' is-today' : ''),
-      attr: {
-        title: `${date.format('dddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}`,
-        'aria-label': `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}`,
-      },
-    });
-    marker.setAttribute('role', 'img');
-  });
-  if (countdown) details.createEl('span', { cls: 'habit-countdown', text: `◷ ${countdown}` });
+  if (countdown) {
+    const detail = row.createEl('div', { cls: 'habit-card-details' });
+    detail.createEl('span', { cls: 'habit-countdown', text: `◷ ${countdown}` });
+  }
   return row;
 }
 
@@ -1120,7 +1108,6 @@ class HabitDashboardView extends ItemView {
     const today = hrNow();
     const dow = today.day();
     const scheduled = habits.filter(h => h.activeDays.includes(dow));
-    this._buildDayHeader(scroll, scheduled);
     this._buildNonNegotiableSummary(scroll, scheduled);
     if (s.waterEnabled) this._buildWaterCard(scroll);
 
@@ -1142,11 +1129,6 @@ class HabitDashboardView extends ItemView {
       this._buildTimeline(scroll, timed);
     }
 
-    if (isInCooldown(s)) {
-      scroll.createEl('div', { cls: 'habit-cooldown-banner',
-        text: `🌙 ${s.cooldownStart}–${s.cooldownEnd}` });
-    }
-    this._buildStreakBar(scroll, habits);
     this._applyDashboardSearch(scroll);
   }
 
@@ -1192,20 +1174,6 @@ class HabitDashboardView extends ItemView {
     });
   }
 
-  _buildDayHeader(container, habits) {
-    const today = hrNow();
-    const total = habits.length;
-    const done = habits.filter(h => h.doneToday).length;
-    const pct = total ? done / total : 0;
-    const header = container.createEl('section', { cls: 'hr-day-header' });
-    const copy = header.createEl('div', { cls: 'hr-day-copy' });
-    copy.createEl('div', { cls: 'hr-day-date', text: today.format('dddd, MMM D') });
-    const progress = header.createEl('div', { cls: 'hr-day-progress' });
-    progress.style.setProperty('--hr-progress', `${(pct * 100).toFixed(1)}%`);
-    progress.createEl('span', { text: `${done}/${total}` });
-    progress.setAttribute('aria-label', `${done} of ${total} habits complete`);
-  }
-
   _buildNonNegotiableSummary(container, habits) {
     const status = this.plugin._nonNegotiableStatus(habits);
     if (!status.total) return;
@@ -1215,12 +1183,15 @@ class HabitDashboardView extends ItemView {
     heading.setAttribute('title', 'Non-negotiables');
     heading.setAttribute('aria-label', 'Non-negotiables');
     heading.createEl('span', { text: `${status.done}/${status.total} ✓` });
-    const progress = summary.createEl('div', { cls: 'hr-widget-progress' });
-    progress.createEl('div', { attr: { style: `width:${(status.done / status.total * 100).toFixed(1)}%` } });
-    if (status.done < status.total) {
-      const atRisk = habits.filter(h => h.xpTodayDate === h.todayKey && h.xpTodayPeriod === h.monthKey)
-        .reduce((total, habit) => total + habit.xpToday, 0);
-      if (atRisk > 0) summary.createEl('span', { cls: 'hr-nn-risk', text: `⚠ ${atRisk.toFixed(1)} XP` });
+    const boxes = summary.createEl('div', { cls: 'hr-nn-boxes', attr: { role: 'img',
+      'aria-label': `${status.done} of ${status.total} selected non-negotiables complete` } });
+    const selected = Math.min(status.total, 3);
+    const completed = Math.min(status.done, selected);
+    for (let i = 0; i < 3; i++) {
+      boxes.createEl('span', {
+        cls: 'hr-nn-box' + (i >= selected ? ' is-unused' : i < completed ? ' is-done' : ''),
+        attr: { 'aria-hidden': 'true' },
+      });
     }
   }
 
@@ -1255,36 +1226,51 @@ class HabitDashboardView extends ItemView {
     week.createEl('div', { cls: 'habit-section-label', text: `▦ ${start.format('MMM D')}–${end.format('MMM D')}` });
     const today = hrNow();
     const dates = Array.from({ length: 7 }, (_, offset) => start.clone().add(offset, 'days'));
+    const scroll = week.createEl('div', { cls: 'hr-week-scroll' });
+    const grid = scroll.createEl('div', { cls: 'hr-week-grid' });
+    const header = grid.createEl('div', { cls: 'hr-week-header' });
+    header.createEl('span', { cls: 'hr-week-habit-heading', text: 'Habit' });
+    dates.forEach(date => {
+      const day = header.createEl('div', {
+        cls: 'hr-week-day-heading' + (date.isSame(today, 'day') ? ' is-today' : ''),
+        attr: { 'aria-label': date.format('dddd, MMM D') },
+      });
+      day.createEl('span', { text: date.format('dd') });
+      day.createEl('strong', { text: date.format('D') });
+    });
     habits
       .filter(habit => habit.activeDays.length)
       .sort((a, b) => a.label.localeCompare(b.label))
       .forEach(habit => {
-        const row = week.createEl('article', { cls: 'hr-week-habit dashboard-searchable' });
+        const row = grid.createEl('article', { cls: 'hr-week-habit dashboard-searchable' });
         row.setAttribute('data-search', [habit.label, ...habit.slots.map(slot => slot.name)].join(' ').toLowerCase());
         const title = row.createEl('div', { cls: 'hr-week-habit-title' });
         title.createEl('span', { text: habit.icon });
         title.createEl('strong', { text: habit.label });
-        const beads = row.createEl('div', { cls: 'hr-week-beads' });
         const streak = currentStreakDisplay(
           habit.streakCurrent, habit.lastCompletedDate, habit.activeDays, habit.todayKey, habit.streakSchedule);
-        beads.createEl('span', {
-          cls: 'hr-week-bead hr-week-streak-bead',
-          text: `🔥${streak}`,
-          attr: { title: `${streak} day streak`, 'aria-label': `${streak} day streak` },
-        });
+        if (streak) {
+          const streakLabel = title.createEl('span', {
+            cls: 'hr-week-streak',
+            text: `🔥${streak}`,
+            attr: { title: `${streak} day streak`, 'aria-label': `${streak} day streak` },
+          });
+          streakLabel.setAttribute('role', 'img');
+        }
         dates.forEach(date => {
           const active = habit.activeDays.includes(date.day());
           const complete = active && habit.instanceSet.has(date.format(DATE_FMT));
           const future = date.isAfter(today, 'day');
-          const label = date.format('dd')[0];
-          const bead = beads.createEl('span', {
-            cls: 'hr-week-bead' + (!active ? ' is-off' : '') + (complete ? ' is-done' : '')
+          const bead = row.createEl('span', {
+            cls: 'hr-week-day-mark' + (!active ? ' is-off' : '') + (complete ? ' is-done' : '')
               + (date.isSame(today, 'day') ? ' is-today' : ''),
-            text: `${label}${complete ? '✓' : future && active ? '·' : ''}`,
-            attr: { title: `${date.format('ddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}` },
+            text: complete ? '✓' : future && active ? '·' : '',
+            attr: {
+              title: `${date.format('ddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}`,
+              'aria-label': `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}`,
+            },
           });
-          bead.setAttribute('aria-label',
-            `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}`);
+          bead.setAttribute('role', 'img');
         });
       });
   }
@@ -1367,23 +1353,6 @@ class HabitDashboardView extends ItemView {
     const wrapper   = container.createEl('div', { cls: 'habit-timeless-wrapper' });
     const compactEl = wrapper.createEl('div', { cls: 'habit-timeless-compact-wrap' });
     const expandEl  = wrapper.createEl('div', { cls: 'habit-timeless-expand-wrap' });
-    let expanded = false;
-
-    const collapse = () => {
-      expanded = false;
-      wrapper.closest('.habit-dashboard-entry')?.classList.remove('is-expanded');
-      expandEl.classList.remove('visible');
-      compactEl.classList.remove('hidden');
-      setTimeout(() => expandEl.empty(), 280);
-    };
-    const expand = () => {
-      if (expanded) return;
-      expanded = true;
-      wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
-      renderExpanded();
-      compactEl.classList.add('hidden');
-      requestAnimationFrame(() => expandEl.classList.add('visible'));
-    };
 
     const renderCompact = () => {
       compactEl.empty();
@@ -1455,26 +1424,8 @@ class HabitDashboardView extends ItemView {
     };
 
     renderCompact();
-
-    if (Platform.isMobileApp) {
-      compactEl.addEventListener('click', () => expanded ? collapse() : expand());
-    } else {
-      let hoverTimer   = null;
-      let leaveTimer   = null;
-      wrapper.addEventListener('mouseenter', () => {
-        clearTimeout(leaveTimer);
-        hoverTimer = setTimeout(expand, 100);
-      });
-      wrapper.addEventListener('mouseleave', () => {
-        clearTimeout(hoverTimer);
-        if (!expanded) return;
-        // Ignore spurious mouseleave events during the expand transition.
-        clearTimeout(leaveTimer);
-        leaveTimer = setTimeout(() => {
-          if (expanded && !wrapper.matches(':hover')) collapse();
-        }, 150);
-      });
-    }
+    wireHoverExpand(wrapper, compactEl, expandEl, collapse =>
+      renderExpanded(collapse));
   }
 
   _buildTimeline(container, timed) {
