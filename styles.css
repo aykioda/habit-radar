@@ -361,231 +361,155 @@ body {
   padding-bottom: 4px;
 }
 
-.hr-week-grid {
+.hr-week-heatmap {
   display: grid;
-  grid-template-columns: 30px repeat(7, minmax(27px, 1fr));
+  grid-template-columns: minmax(105px, 1fr) repeat(7, 30px);
   align-items: center;
-  column-gap: .2px;
-  row-gap: 5px;
-  min-width: 245px;
-  max-width: 360px;
+  column-gap: 5px;
+  row-gap: 7px;
+  min-width: 340px;
 }
 
-.hr-week-header {
+.hr-week-heatmap-header {
   position: sticky;
   top: 0;
   z-index: 1;
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: inherit;
+  grid-template-columns: minmax(105px, 1fr) repeat(7, 30px);
   align-items: center;
-  gap: inherit;
-  padding: 4px 0;
+  gap: 5px;
+  padding: 4px 0 7px;
   background: var(--background-primary);
 }
 
-.hr-week-habit-heading {
-  min-width: 0;
+.hr-week-heatmap-habit-heading {
+  color: var(--hr-text-muted);
+  font-size: 10px;
+  font-weight: 700;
 }
 
-.hr-week-day-heading {
+.hr-week-heatmap-day {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   color: var(--hr-text-muted);
-  font-size: 8px;
-}
-
-.hr-week-day-heading strong {
-  display: grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--hr-text);
   font-size: 9px;
 }
 
-.hr-week-day-heading.is-today strong {
+.hr-week-heatmap-day strong {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--hr-text);
+  font-size: 10px;
+}
+
+.hr-week-heatmap-day.is-today strong {
   background: var(--hr-accent);
   color: #000;
 }
 
-.hr-week-habit {
-  position: relative;
+.hr-week-heatmap-row {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: inherit;
+  grid-template-columns: minmax(105px, 1fr) repeat(7, 30px);
   align-items: center;
-  gap: inherit;
+  gap: 5px;
 }
 
-.hr-week-habit-title {
-  grid-column: 1;
-  grid-row: 1;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  min-height: 27px;
+.hr-week-heatmap-title {
+  min-width: 0;
   overflow: hidden;
 }
 
-.hr-week-habit-link {
-  display: grid;
-  width: 25px;
-  height: 25px;
-  place-items: center;
-  border-radius: 50%;
+.hr-week-heatmap-link {
+  display: block;
+  overflow: hidden;
+  padding: 5px 7px;
+  border-radius: 6px;
   color: var(--hr-text);
-  font-size: 16px;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-decoration: none;
 }
 
-.hr-week-habit-link:hover,
-.hr-week-habit-link:focus-visible {
+.hr-week-heatmap-link:hover,
+.hr-week-heatmap-link:focus-visible {
   background: var(--hr-surface-2);
   color: var(--hr-accent);
 }
 
-.hr-week-day-mark {
+.hr-week-heatmap-cell {
   position: relative;
-  grid-row: 1;
-  z-index: 1;
-  display: grid;
-  width: 100%;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   box-sizing: border-box;
   place-self: center;
-  place-items: center;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: #000;
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
+  border: 1px solid var(--hr-border);
+  border-radius: 6px;
+  background: var(--hr-surface-2);
 }
 
-.hr-week-day-mark::after {
-  content: '';
-  position: absolute;
-  z-index: 0;
-  left: 50%;
-  top: 50%;
-  width: calc(100% + 2px);
-  height: 2px;
-  transform: translateY(-50%);
-  background: var(--hr-track);
-}
-
-.hr-week-day-mark.is-connected::after {
-  background: var(--hr-accent);
-}
-
-.hr-week-day-mark.is-last::after {
-  display: none;
-}
-
-.hr-week-day-mark::before {
-  content: '';
-  position: absolute;
-  z-index: 1;
-  width: 17px;
-  height: 17px;
-  border: 1px solid var(--hr-text-faint);
-  border-radius: 50%;
-  background: var(--background-primary);
-}
-
-.hr-week-day-mark.is-done::before {
+.hr-week-heatmap-cell.is-complete,
+.hr-week-heatmap-legend .is-complete::before {
   border-color: var(--hr-accent);
   background: var(--hr-accent);
 }
 
-.hr-week-day-mark.is-off {
+.hr-week-heatmap-cell.is-missed,
+.hr-week-heatmap-legend .is-missed::before {
+  border-color: var(--hr-danger);
+  background: var(--hr-danger);
+}
+
+.hr-week-heatmap-cell.is-rest,
+.hr-week-heatmap-legend .is-rest::before {
+  border-style: dashed;
+  background: transparent;
+}
+
+.hr-week-heatmap-legend .is-upcoming::before {
+  background: var(--hr-surface-2);
+  opacity: .5;
+}
+
+.hr-week-heatmap-cell.is-future {
   opacity: .4;
 }
 
-.hr-week-day-mark.is-future {
-  opacity: .35;
-}
-
-.hr-week-day-mark.is-today::before {
-  outline: 1px solid var(--hr-accent);
+.hr-week-heatmap-cell.is-today {
+  outline: 2px solid var(--hr-accent);
   outline-offset: 2px;
 }
 
-.hr-week-day-mark.is-streak-end::before {
-  border-color: var(--hr-accent);
-  background: var(--hr-accent);
-  color: #000;
-}
-
-.hr-week-day-mark {
-  isolation: isolate;
-}
-
-.hr-week-streak-count {
-  position: relative;
-  z-index: 2;
-  color: #000;
-}
-
-.hr-week-comparison {
-  margin-top: 12px;
-}
-
-.hr-week-chart {
-  width: 100%;
-  height: 110px;
-  overflow: hidden;
-}
-
-.hr-week-chart svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.hr-week-chart-gridline {
-  fill: none;
-  stroke: var(--hr-border);
-  stroke-width: .5;
-}
-
-.hr-week-chart-last,
-.hr-week-chart-current {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.5;
-}
-
-.hr-week-chart-last,
-.hr-week-chart-last-dot {
-  stroke: var(--hr-text-faint);
-  fill: var(--hr-text-faint);
-}
-
-.hr-week-chart-current,
-.hr-week-chart-current-dot {
-  stroke: var(--hr-accent);
-  fill: var(--hr-accent);
-}
-
-.hr-week-chart-legend {
+.hr-week-heatmap-legend {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+  margin-top: 10px;
   color: var(--hr-text-muted);
-  font-size: 9px;
+  font-size: 10px;
 }
 
-.hr-week-chart-key.is-current {
-  color: var(--hr-accent);
+.hr-week-heatmap-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hr-week-heatmap-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--hr-border);
+  border-radius: 3px;
 }
 
 /* ── Section labels ─────────────────────────────────────────── */

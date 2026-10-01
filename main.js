@@ -1104,10 +1104,7 @@ class HabitDashboardView extends ItemView {
     const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
 
     if (this._dashboardMode === 'week') {
-      this._buildMonthlyXP(scroll, habits);
       this._buildWeeklyView(scroll, habits);
-      this._buildStreakBar(scroll, habits, false);
-      this._buildWeeklyComparison(scroll, habits);
       this._applyDashboardSearch(scroll);
       return;
     }
@@ -1248,135 +1245,61 @@ class HabitDashboardView extends ItemView {
     const today = hrNow();
     const dates = Array.from({ length: 7 }, (_, offset) => start.clone().add(offset, 'days'));
     const scroll = week.createEl('div', { cls: 'hr-week-scroll' });
-    const grid = scroll.createEl('div', { cls: 'hr-week-grid' });
-    const header = grid.createEl('div', { cls: 'hr-week-header' });
-    header.createEl('span', { cls: 'hr-week-habit-heading', text: ' ' });
+    const grid = scroll.createEl('div', { cls: 'hr-week-heatmap' });
+    const header = grid.createEl('div', { cls: 'hr-week-heatmap-header' });
+    header.createEl('span', { cls: 'hr-week-heatmap-habit-heading', text: 'Habit' });
     dates.forEach(date => {
       const day = header.createEl('div', {
-        cls: 'hr-week-day-heading' + (date.isSame(today, 'day') ? ' is-today' : ''),
+        cls: 'hr-week-heatmap-day' + (date.isSame(today, 'day') ? ' is-today' : ''),
         attr: { 'aria-label': date.format('dddd, MMM D') },
       });
       day.createEl('span', { text: date.format('dd') });
       day.createEl('strong', { text: date.format('D') });
     });
+    if (!habits.length) {
+      scroll.createEl('p', { text: `⚠️ No habits found in ${this.plugin.settings.habitFolder}`,
+        attr: { style: 'color:var(--text-muted);padding:20px;text-align:center;' } });
+      return;
+    }
     habits
-      .filter(habit => habit.activeDays.length)
+      .slice()
       .sort((a, b) => a.label.localeCompare(b.label))
       .forEach(habit => {
-        const row = grid.createEl('article', { cls: 'hr-week-habit dashboard-searchable' });
+        const row = grid.createEl('article', { cls: 'hr-week-heatmap-row dashboard-searchable' });
         row.setAttribute('data-search', [habit.label, ...habit.slots.map(slot => slot.name)].join(' ').toLowerCase());
-        const title = row.createEl('div', { cls: 'hr-week-habit-title' });
+        const title = row.createEl('div', { cls: 'hr-week-heatmap-title' });
         const habitLink = title.createEl('a', {
-          cls: 'hr-week-habit-link',
-          text: habit.icon,
+          cls: 'hr-week-heatmap-link',
+          text: `${habit.icon} ${habit.label}`,
           attr: { href: '#', title: `Open ${habit.label}`, 'aria-label': `Open ${habit.label}` },
         });
         habitLink.onclick = event => {
           event.preventDefault();
           openHabitFile(this.app, habit.file);
         };
-        const streak = currentStreakDisplay(
-          habit.streakCurrent, habit.lastCompletedDate, habit.activeDays, habit.todayKey, habit.streakSchedule);
-        const streakEnd = streak
-          ? dates.findIndex(date => date.format(DATE_FMT) === habit.lastCompletedDate)
-          : -1;
         dates.forEach(date => {
           const active = habit.activeDays.includes(date.day());
           const complete = active && habit.instanceSet.has(date.format(DATE_FMT));
           const future = date.isAfter(today, 'day');
-          const dayIndex = dates.indexOf(date);
-          const isStreakEnd = dayIndex === streakEnd;
-          const nextDate = dates[dayIndex + 1];
-          const nextComplete = nextDate && habit.activeDays.includes(nextDate.day())
-            && habit.instanceSet.has(nextDate.format(DATE_FMT));
-          const bead = row.createEl('span', {
-            cls: 'hr-week-day-mark' + (!active ? ' is-off' : '') + (complete ? ' is-done' : '')
-              + (future ? ' is-future' : '')
-              + (dayIndex < dates.length - 1 && (complete || nextComplete) ? ' is-connected' : '')
-              + (isStreakEnd ? ' is-streak-end' : '')
-              + (dayIndex === dates.length - 1 ? ' is-last' : '')
+          const status = !active ? 'rest day' : complete ? 'complete' : future ? 'upcoming' : 'missed';
+          row.createEl('span', {
+            cls: 'hr-week-heatmap-cell' + (complete ? ' is-complete' : '')
+              + (active && !complete && !future ? ' is-missed' : '')
+              + (!active ? ' is-rest' : '') + (future ? ' is-future' : '')
               + (date.isSame(today, 'day') ? ' is-today' : ''),
             attr: {
-              style: `grid-column:${dayIndex + 2}`,
-              title: `${date.format('ddd, MMM D')}${complete ? ' · complete' : active ? ' · scheduled' : ' · rest day'}${isStreakEnd ? ` · ${streak} day streak` : ''}`,
-              'aria-label': `${date.format('dddd, MMM D')}${complete ? ', complete' : active ? ', scheduled' : ', rest day'}${isStreakEnd ? `, end of ${streak} day streak` : ''}`,
+              title: `${date.format('ddd, MMM D')} · ${status}`,
+              'aria-label': `${habit.label}, ${date.format('dddd, MMM D')}: ${status}`,
+              role: 'img',
             },
           });
-          if (isStreakEnd) bead.createEl('span', { cls: 'hr-week-streak-count', text: String(streak) });
-          bead.setAttribute('role', 'img');
         });
       });
-  }
-
-  _buildWeeklyComparison(container, habits) {
-    const currentStart = hrNow().startOf('isoWeek');
-    const previousStart = currentStart.clone().subtract(7, 'days');
-    const today = hrNow();
-    const currentDates = Array.from({ length: 7 }, (_, i) => currentStart.clone().add(i, 'days'));
-    const previousDates = Array.from({ length: 7 }, (_, i) => previousStart.clone().add(i, 'days'));
-    const cumulative = (dates, current) => {
-      let completed = 0;
-      let scheduled = 0;
-      return dates.map(date => {
-        if (current && date.isAfter(today, 'day')) return null;
-        for (const habit of habits) {
-          if (!habit.activeDays.includes(date.day())) continue;
-          scheduled++;
-          if (habit.instanceSet.has(date.format(DATE_FMT))) completed++;
-        }
-        return scheduled ? completed / scheduled * 100 : 0;
-      });
-    };
-    const thisWeek = cumulative(currentDates, true);
-    const lastWeek = cumulative(previousDates, false);
-    const x = i => 8 + i * (84 / 6);
-    const y = value => 42 - value / 100 * 34;
-    const points = values => values
-      .map((value, i) => value == null ? null : `${x(i)},${y(value).toFixed(1)}`)
-      .filter(Boolean).join(' ');
-    const graph = container.createEl('section', { cls: 'hr-week-comparison' });
-    graph.createEl('div', { cls: 'habit-section-label', text: '↗ This week vs last week' });
-    const chart = graph.createEl('div', { cls: 'hr-week-chart' });
-    chart.setAttribute('role', 'img');
-    chart.setAttribute('aria-label', 'Cumulative scheduled-habit completion progress compared with last week');
-    chart.innerHTML = `<svg viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true">
-      <path class="hr-week-chart-gridline" d="M8 8H92 M8 25H92 M8 42H92"/>
-      <polyline class="hr-week-chart-last" points="${points(lastWeek)}"/>
-      <polyline class="hr-week-chart-current" points="${points(thisWeek)}"/>
-      ${lastWeek.map((value, i) => value == null ? '' : `<circle class="hr-week-chart-last-dot" cx="${x(i)}" cy="${y(value).toFixed(1)}" r="1.3"/>`).join('')}
-      ${thisWeek.map((value, i) => value == null ? '' : `<circle class="hr-week-chart-current-dot" cx="${x(i)}" cy="${y(value).toFixed(1)}" r="1.5"/>`).join('')}
-    </svg>`;
-    const legend = graph.createEl('div', { cls: 'hr-week-chart-legend' });
-    legend.createEl('span', { cls: 'hr-week-chart-key is-current', text: '● This week' });
-    legend.createEl('span', { cls: 'hr-week-chart-key is-last', text: '● Last week' });
-  }
-
-  _buildMonthlyXP(root, habits) {
-    const monthly = calcOverallMonthlyLevel(habits);
-    const overall = calcOverallLevel(habits);
-    const xp = root.createEl('div', { cls: 'hr-dashboard-xp' });
-    xp.createEl('div', { cls: 'hsb-monthly-label hsb-xp-primary',
-      text: `✨ ${monthly.xp.toFixed(1)}/${monthly.xpNeeded} · Lv ${monthly.level}` });
-    xp.createEl('div', { cls: 'hsb-monthly-bg' })
-      .createEl('div', { cls: 'hsb-monthly-fill', attr: { style: `width:${(monthly.xp/monthly.xpNeeded*100).toFixed(1)}%` } });
-    xp.createEl('div', { cls: 'hsb-lifetime-label', text: `∞ Lv ${overall.level} · ${Math.round(overall.xp)}/${overall.xpNeeded}` });
-  }
-
-  _buildStreakBar(root, habits, includeMonthlyXP = true) {
-    const { streak } = calcOverallData(habits);
-    const bestHabit = habits.reduce((best, habit) => habit.streakBest > (best?.streakBest ?? 0) ? habit : best, null);
-    const bar = root.createEl('section', { cls: 'habit-streak-bar' });
-    if (includeMonthlyXP) this._buildMonthlyXP(bar, habits);
-    const streakCard = bar.createEl('div', { cls: 'hr-streak-highlight' });
-    streakCard.createEl('span', { cls: 'hr-streak-icon', text: '✦' });
-    const streakCopy = streakCard.createEl('div', { cls: 'hr-streak-copy' });
-    streakCopy.createEl('strong', { text: `✦ ${streak}` });
-    streakCopy.createEl('span', {
-      text: bestHabit ? `🏆 ${bestHabit.label} · ${bestHabit.streakBest}` : '🏆 —',
-    });
-    const bestProgress = bestHabit?.streakBest
-      ? Math.min(bestHabit.streak / bestHabit.streakBest * 100, 100) : 0;
-    streakCard.createEl('span', { cls: 'hr-streak-percent', text: `${Math.round(bestProgress)}%` });
+    const legend = week.createEl('div', { cls: 'hr-week-heatmap-legend' });
+    legend.createEl('span', { cls: 'is-complete', text: 'Complete' });
+    legend.createEl('span', { cls: 'is-missed', text: 'Missed' });
+    legend.createEl('span', { cls: 'is-rest', text: 'Rest day' });
+    legend.createEl('span', { cls: 'is-upcoming', text: 'Upcoming' });
   }
 
   // Static card used for due slots and on iOS, where hover is unavailable.
@@ -1844,6 +1767,15 @@ class AllHabitsEditorModal extends Modal {
     this.files  = files;
     this.onSaved = onSaved;
   }
+  onOpen() {
+    this.modalEl.addClass('habit-subedit-modal-all');
+    this.contentEl.createEl('h2', { text: 'Edit sub-habits' });
+    this.sectionsEl = this.contentEl.createEl('div', { cls: 'habit-subedit-sections' });
+    this.files.forEach(file => this._buildSection(file, true));
+  }
+  onClose() {
+    this.contentEl.empty();
+  }
   _buildSection(file, openByDefault) {
     const fm = { ...(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) };
     const title = fm.title || file.basename;
@@ -2013,6 +1945,25 @@ class HabitRadarPlugin extends Plugin {
     await this.loadSettings();
 
     this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
+    this.app.workspace.onLayoutReady(() => this._refreshDashboards());
+    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
+      if (leaf?.view instanceof HabitDashboardView) leaf.view._render();
+    }));
+    const isHabitPath = path => {
+      const folder = this.settings.habitFolder.replace(/\/+$/, '');
+      return path === folder || path.startsWith(`${folder}/`);
+    };
+    const refreshChangedHabit = file => {
+      if (file?.path && isHabitPath(file.path)) this._refreshDashboards();
+    };
+    this.registerEvent(this.app.vault.on('modify', refreshChangedHabit));
+    this.registerEvent(this.app.vault.on('create', refreshChangedHabit));
+    this.registerEvent(this.app.vault.on('delete', refreshChangedHabit));
+    this.registerEvent(this.app.metadataCache.on('changed', file => refreshChangedHabit(file)));
+    this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      if (isHabitPath(file.path) || isHabitPath(oldPath)) this._refreshDashboards();
+    }));
+    this.registerInterval(window.setInterval(() => this._refreshDashboards(), 60000));
     this.addSettingTab(new HabitRadarSettingTab(this.app, this));
     this.addRibbonIcon('layout-dashboard', 'Open Habit Dashboard', () => this._openDashboard());
     this.addCommand({
@@ -2198,7 +2149,8 @@ class HabitRadarPlugin extends Plugin {
   async _editSubHabits() {
     await this.metadataReady;
     const folder = this.settings.habitFolder;
-    const files = this.app.vault.getMarkdownFiles().filter(f => f.path.startsWith(folder));
+    const folderPrefix = `${folder.replace(/\/+$/, '')}/`;
+    const files = this.app.vault.getMarkdownFiles().filter(f => f.path.startsWith(folderPrefix));
     if (!files.length) { new Notice('Habit Radar: no habit files found in ' + folder); return; }
     files.sort((a, b) => {
       const ta = this.app.metadataCache.getFileCache(a)?.frontmatter?.title || a.basename;

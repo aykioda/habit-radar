@@ -4,7 +4,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 
 ## Features
 
-- Daily dashboard with habit search, a weekly completion view, timeline scheduling, and cooldown-aware check-ins.
+- Daily dashboard with habit search, timeline scheduling, and cooldown-aware check-ins; the weekly tab shows a per-habit completion heat map.
 - Sub-habits, including ordered `chain` slots and optional actions that open a URL, note, or Obsidian command.
 - Per-habit and overall streaks, completion calendars, and statistics.
 - Monthly XP and levels, with lifetime XP tracked separately.
@@ -28,7 +28,7 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 
 1. Create a folder of habit Markdown notes, or choose an existing one.
 2. Set that folder in **Settings → Habit Radar Settings → Habit folder**.
-3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. Use the dashboard search to find habits, or switch to **This week** to review scheduled and completed habits.
+3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. Use the dashboard search to find habits, or switch to **This week** to review each habit's completion heat map.
 4. Optionally configure water tracking, cooldown times, timezone, Flex Mode, and non-negotiable sub-habits in plugin settings.
 
 Habit notes can use frontmatter like this:
