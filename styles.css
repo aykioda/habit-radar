@@ -367,7 +367,7 @@ body {
   align-items: center;
   column-gap: 5px;
   row-gap: 7px;
-  min-width: 340px;
+  min-width: 350px;
 }
 
 .hr-week-heatmap-header {
@@ -453,6 +453,15 @@ body {
   border: 1px solid var(--hr-border);
   border-radius: 6px;
   background: var(--hr-surface-2);
+  animation: hr-heatmap-reveal .32s cubic-bezier(.2, .75, .25, 1) backwards;
+  animation-delay: var(--heatmap-delay, 0ms);
+  transition: background-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+
+.hr-week-heatmap-cell:hover {
+  z-index: 1;
+  transform: scale(1.18);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
 }
 
 .hr-week-heatmap-cell.is-complete,
@@ -482,9 +491,18 @@ body {
   opacity: .4;
 }
 
+.hr-week-heatmap-cell.is-upcoming {
+  background: transparent;
+}
+
 .hr-week-heatmap-cell.is-today {
   outline: 2px solid var(--hr-accent);
   outline-offset: 2px;
+}
+
+@keyframes hr-heatmap-reveal {
+  from { opacity: 0; transform: scale(.55); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .hr-week-heatmap-legend {
@@ -510,6 +528,18 @@ body {
   box-sizing: border-box;
   border: 1px solid var(--hr-border);
   border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hr-week-heatmap-cell {
+    animation: none;
+    transition: none;
+  }
+
+  .hr-week-heatmap-cell:hover {
+    transform: none;
+    box-shadow: none;
+  }
 }
 
 /* ── Section labels ─────────────────────────────────────────── */
@@ -1536,6 +1566,191 @@ body {
   transition: width .4s ease;
 }
 .hsb-nn-fill-warn { background: var(--hr-danger); }
+
+/* ── Sub-habit weekly timeline (settings) ───────────────────── */
+.hr-subhabit-timeline-actions {
+  margin: 0 0 8px;
+}
+
+.hr-subhabit-timeline {
+  margin: 6px 0 20px;
+  border: 1px solid var(--hr-border);
+  border-radius: 10px;
+  background: var(--hr-surface);
+  overflow: hidden;
+}
+
+.hr-subhabit-timeline-scroll {
+  max-height: 560px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.hr-subhabit-timeline-grid {
+  display: grid;
+  grid-template-columns: 62px repeat(7, minmax(96px, 1fr));
+  min-width: 770px;
+}
+
+.hr-subhabit-timeline-header,
+.hr-subhabit-anytime-row,
+.hr-subhabit-timeline-body {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 62px repeat(7, minmax(96px, 1fr));
+}
+
+.hr-subhabit-timeline-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  border-bottom: 1px solid var(--hr-border);
+  background: var(--background-secondary);
+}
+
+.hr-subhabit-time-heading,
+.hr-subhabit-day-heading {
+  padding: 8px 6px;
+  color: var(--hr-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.hr-subhabit-day-heading {
+  border-left: 1px solid var(--hr-border);
+}
+
+.hr-subhabit-anytime-row {
+  border-bottom: 1px solid var(--hr-border);
+  background: var(--background-primary);
+}
+
+.hr-subhabit-anytime-cell {
+  display: flex;
+  min-height: 34px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border-left: 1px solid var(--hr-border);
+}
+
+.hr-subhabit-timeline-body {
+  align-items: start;
+}
+
+.hr-subhabit-time-axis,
+.hr-subhabit-day-lane {
+  height: 1152px;
+}
+
+.hr-subhabit-time-axis {
+  display: flex;
+  flex-direction: column;
+}
+
+.hr-subhabit-time-axis span {
+  box-sizing: border-box;
+  height: 48px;
+  padding: 3px 8px 0 0;
+  border-top: 1px solid var(--hr-border);
+  color: var(--hr-text-faint);
+  font-size: 9px;
+  text-align: right;
+}
+
+.hr-subhabit-day-lane {
+  position: relative;
+  border-left: 1px solid var(--hr-border);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 47px,
+    var(--hr-border) 47px,
+    var(--hr-border) 48px
+  );
+}
+
+.hr-subhabit-event {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 3px 5px;
+  border-left: 3px solid var(--hr-accent);
+  border-radius: 4px;
+  background: var(--hr-surface-2);
+  color: var(--hr-text);
+  font-size: 9px;
+  line-height: 1.2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+  transition: filter .15s ease, transform .15s ease;
+}
+
+.hr-subhabit-event:hover {
+  z-index: 2;
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.hr-subhabit-event.is-anytime {
+  position: relative;
+  width: 100%;
+  min-height: 30px;
+}
+
+.hr-subhabit-event-time {
+  flex: 0 0 auto;
+  color: var(--hr-text-faint);
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hr-subhabit-event-link {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hr-text);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hr-subhabit-event-link:hover,
+.hr-subhabit-event-link:focus-visible {
+  color: var(--hr-accent);
+  text-decoration: underline;
+}
+
+.hr-subhabit-unscheduled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--hr-border);
+  color: var(--hr-text-muted);
+  font-size: 10px;
+}
+
+.hr-subhabit-unscheduled-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--hr-surface-2);
+}
+
+.hr-subhabit-unscheduled.is-invalid {
+  color: var(--hr-danger);
+}
 
 /* ── Non-negotiable picker (settings) ───────────────────────── */
 .habit-nn-list {

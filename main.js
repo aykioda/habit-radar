@@ -1277,7 +1277,7 @@ class HabitDashboardView extends ItemView {
           event.preventDefault();
           openHabitFile(this.app, habit.file);
         };
-        dates.forEach(date => {
+        dates.forEach((date, dayIndex) => {
           const active = habit.activeDays.includes(date.day());
           const complete = active && habit.instanceSet.has(date.format(DATE_FMT));
           const future = date.isAfter(today, 'day');
@@ -1285,9 +1285,10 @@ class HabitDashboardView extends ItemView {
           row.createEl('span', {
             cls: 'hr-week-heatmap-cell' + (complete ? ' is-complete' : '')
               + (active && !complete && !future ? ' is-missed' : '')
-              + (!active ? ' is-rest' : '') + (future ? ' is-future' : '')
+              + (!active ? ' is-rest' : '') + (future && active && !complete ? ' is-future is-upcoming' : '')
               + (date.isSame(today, 'day') ? ' is-today' : ''),
             attr: {
+              style: `--heatmap-delay:${dayIndex * 24}ms`,
               title: `${date.format('ddd, MMM D')} · ${status}`,
               'aria-label': `${habit.label}, ${date.format('dddd, MMM D')}: ${status}`,
               role: 'img',
@@ -1964,7 +1965,8 @@ class HabitRadarPlugin extends Plugin {
       if (isHabitPath(file.path) || isHabitPath(oldPath)) this._refreshDashboards();
     }));
     this.registerInterval(window.setInterval(() => this._refreshDashboards(), 60000));
-    this.addSettingTab(new HabitRadarSettingTab(this.app, this));
+    this.settingsTab = new HabitRadarSettingTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
     this.addRibbonIcon('layout-dashboard', 'Open Habit Dashboard', () => this._openDashboard());
     this.addCommand({
       id: 'open-habit-dashboard',
@@ -2157,7 +2159,10 @@ class HabitRadarPlugin extends Plugin {
       const tb = this.app.metadataCache.getFileCache(b)?.frontmatter?.title || b.basename;
       return ta.localeCompare(tb);
     });
-    new AllHabitsEditorModal(this.app, this, files, () => this._refreshDashboards()).open();
+    new AllHabitsEditorModal(this.app, this, files, () => {
+      this._refreshDashboards();
+      this.settingsTab?.refreshSubHabitTimeline();
+    }).open();
   }
 
   // Writes edited sub-habits back to frontmatter, remapping today's ticks by
@@ -2448,14 +2453,42 @@ class HabitRadarPlugin extends Plugin {
     new Notice(`⚠ Non-negotiables missed — ${Math.round(wiped)} monthly XP removed from ${moment(penaltyDate).format('MMM D')}.`);
   }
 
-  // Return the stable key and label for every sub-habit.
+  // Return schedule details for the settings timeline and stable keys for non-negotiables.
   async listAllSubHabits() {
     const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
     const out = [];
     for (const h of habits) {
       h.slots.forEach((slot, i) => {
-        const nm = slot.name || slot.raw || `part ${i + 1}`;
-        out.push({ key: `${h.file.path}::${slot.id}`, label: `${h.icon} ${h.label} · ${nm}` });
+        const name = slot.name || `part ${i + 1}`;
+        const isTimed = slot.type === 'point' || slot.type === 'range';
+        const time = slot.type === 'point' || slot.type === 'range' ? slot.raw : slot.type;
+        const clockMinutes = value => {
+          if (!value || !/^\d{1,2}:\d{2}$/.test(value)) return null;
+          const [hours, minutes] = value.split(':').map(Number);
+          return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null;
+        };
+        const startMinute = slot.type === 'range'
+          ? clockMinutes(slot.startStr)
+          : slot.type === 'point' ? clockMinutes(slot.raw) : null;
+        const endMinute = slot.type === 'range'
+          ? clockMinutes(slot.endStr)
+          : startMinute == null ? null : Math.min(startMinute + 45, 24 * 60);
+        const invalidTime = isTimed
+          && (startMinute == null || endMinute == null || endMinute <= startMinute);
+        out.push({
+          key: `${h.file.path}::${slot.id}`,
+          label: `${h.icon} ${h.label} · ${name}`,
+          file: h.file,
+          habit: h.label,
+          icon: h.icon,
+          name,
+          time,
+          isTimed,
+          invalidTime,
+          days: [...new Set(h.activeDays.filter(day => Number.isInteger(day) && day >= 0 && day <= 6))],
+          startMinute,
+          endMinute,
+        });
       });
     }
     return out;
@@ -2511,6 +2544,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
         .onChange(async value => {
           this.plugin.settings.habitFolder = value.trim().replace(/^\/+|\/+$/g, '');
           await this.plugin.saveSettings();
+          this.refreshSubHabitTimeline();
           this.plugin._refreshDashboards();
         }));
 
@@ -2642,6 +2676,22 @@ class HabitRadarSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
+      .setName('Sub-habit timeline')
+      .setDesc('Weekly schedule from each habit’s planned days and sub-habit times. Select a habit name to open its note.');
+    const timelineActions = containerEl.createEl('div', { cls: 'hr-subhabit-timeline-actions' });
+    const editSubHabits = timelineActions.createEl('button', { text: 'Edit sub-habits…' });
+    editSubHabits.setAttribute('type', 'button');
+    editSubHabits.onclick = () => this.plugin._editSubHabits();
+    const timelineContainer = containerEl.createEl('div', { cls: 'hr-subhabit-timeline-container' });
+    this.timelineContainer = timelineContainer;
+    this.renderSubHabitTimeline(timelineContainer).catch(error => {
+      console.error('[HabitRadar] unable to load sub-habit timeline:', error);
+      timelineContainer.empty();
+      timelineContainer.createEl('p', { text: 'Could not load the sub-habit schedule. Check the console for details.' });
+      new Notice('Habit Radar: could not load sub-habit timeline.');
+    });
+
+    new Setting(containerEl)
       .setName('Non-negotiable sub-habits')
       .setDesc('If any selected sub-habit is incomplete after cooldown, that day’s monthly XP is removed.');
     const nonNegotiableList = containerEl.createEl('div', { cls: 'habit-nn-list' });
@@ -2673,6 +2723,129 @@ class HabitRadarSettingTab extends PluginSettingTab {
         this.plugin._refreshDashboards();
       };
     }
+  }
+
+  async renderSubHabitTimeline(containerEl) {
+    const sequence = (this._timelineSequence || 0) + 1;
+    this._timelineSequence = sequence;
+    containerEl.empty();
+    containerEl.createEl('p', { cls: 'hr-subhabit-loading', text: 'Loading weekly schedule…' });
+    const subHabits = await this.plugin.listAllSubHabits();
+    if (sequence !== this._timelineSequence) return;
+    containerEl.empty();
+    if (!subHabits.length) {
+      containerEl.createEl('p', { text: 'No sub-habits found in the selected habit folder.' });
+      return;
+    }
+
+    const weekdays = [
+      { day: 1, label: 'Mon' }, { day: 2, label: 'Tue' }, { day: 3, label: 'Wed' },
+      { day: 4, label: 'Thu' }, { day: 5, label: 'Fri' }, { day: 6, label: 'Sat' },
+      { day: 0, label: 'Sun' },
+    ];
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const schedule = containerEl.createEl('div', { cls: 'hr-subhabit-timeline' });
+    const scroller = schedule.createEl('div', { cls: 'hr-subhabit-timeline-scroll' });
+    const grid = scroller.createEl('div', { cls: 'hr-subhabit-timeline-grid' });
+    const header = grid.createEl('div', { cls: 'hr-subhabit-timeline-header' });
+    header.createEl('div', { cls: 'hr-subhabit-time-heading', text: 'Time' });
+    weekdays.forEach(({ day, label }) => {
+      header.createEl('div', {
+        cls: 'hr-subhabit-day-heading',
+        text: label,
+        attr: { 'aria-label': dayNames[day], title: dayNames[day] },
+      });
+    });
+
+    const appendHabitLink = (parent, subHabit) => {
+      const link = parent.createEl('a', {
+        cls: 'hr-subhabit-event-link',
+        text: `${subHabit.icon} ${subHabit.habit} · ${subHabit.name}`,
+        attr: { href: '#', title: `${subHabit.habit} · ${subHabit.name}` },
+      });
+      link.onclick = event => {
+        event.preventDefault();
+        openHabitFile(this.app, subHabit.file);
+      };
+    };
+    const allDay = grid.createEl('div', { cls: 'hr-subhabit-anytime-row' });
+    allDay.createEl('div', { cls: 'hr-subhabit-time-heading', text: 'Any time' });
+    weekdays.forEach(({ day }) => {
+      const cell = allDay.createEl('div', { cls: 'hr-subhabit-anytime-cell' });
+      subHabits
+        .filter(item => item.days.includes(day) && !item.isTimed)
+        .forEach(item => {
+          const event = cell.createEl('div', { cls: 'hr-subhabit-event is-anytime' });
+          event.createEl('span', { cls: 'hr-subhabit-event-time', text: item.time === 'chain' ? 'Chain' : 'Any time' });
+          appendHabitLink(event, item);
+        });
+    });
+
+    const timeline = grid.createEl('div', { cls: 'hr-subhabit-timeline-body' });
+    const hourHeight = 48;
+    const timeAxis = timeline.createEl('div', { cls: 'hr-subhabit-time-axis' });
+    for (let hour = 0; hour < 24; hour++) {
+      timeAxis.createEl('span', { text: `${String(hour).padStart(2, '0')}:00` });
+    }
+    weekdays.forEach(({ day }) => {
+      const lane = timeline.createEl('div', { cls: 'hr-subhabit-day-lane' });
+      lane.setAttribute('aria-label', dayNames[day]);
+      const items = subHabits
+        .filter(item => item.days.includes(day) && item.isTimed && !item.invalidTime)
+        .sort((a, b) => a.startMinute - b.startMinute || a.name.localeCompare(b.name));
+      const laneEnds = [];
+      const positioned = items.map(item => {
+        let column = laneEnds.findIndex(end => end <= item.startMinute);
+        if (column < 0) column = laneEnds.length;
+        laneEnds[column] = item.endMinute ?? item.startMinute + 45;
+        return { item, column };
+      });
+      const columnCount = Math.max(laneEnds.length, 1);
+      positioned.forEach(({ item, column }) => {
+        const duration = Math.max((item.endMinute ?? item.startMinute + 45) - item.startMinute, 0);
+        const top = item.startMinute / 60 * hourHeight;
+        const height = Math.max(24, Math.min(duration * hourHeight / 60, 24 * hourHeight - top));
+        const event = lane.createEl('div', {
+          cls: 'hr-subhabit-event',
+          attr: {
+            style: `top:${top}px;height:${height}px;left:calc(${column * 100 / columnCount}% + 2px);width:calc(${100 / columnCount}% - 4px)`,
+            title: `${item.name} · ${item.habit} · ${item.time}`,
+          },
+        });
+        event.createEl('span', { cls: 'hr-subhabit-event-time', text: item.time });
+        appendHabitLink(event, item);
+      });
+    });
+
+    const noDays = subHabits.filter(item => !item.days.length && !item.invalidTime);
+    if (noDays.length) {
+      const unscheduled = schedule.createEl('div', { cls: 'hr-subhabit-unscheduled' });
+      unscheduled.createEl('strong', { text: 'No scheduled days' });
+      noDays.forEach(item => {
+        const entry = unscheduled.createEl('div', { cls: 'hr-subhabit-unscheduled-entry' });
+        entry.createEl('span', { cls: 'hr-subhabit-event-time', text: item.time === 'chain' ? 'Chain' : item.time || 'Any time' });
+        appendHabitLink(entry, item);
+      });
+    }
+    const invalidTimes = subHabits.filter(item => item.invalidTime);
+    if (invalidTimes.length) {
+      const invalid = schedule.createEl('div', { cls: 'hr-subhabit-unscheduled is-invalid' });
+      invalid.createEl('strong', { text: 'Invalid time' });
+      invalidTimes.forEach(item => {
+        const entry = invalid.createEl('div', { cls: 'hr-subhabit-unscheduled-entry' });
+        entry.createEl('span', { cls: 'hr-subhabit-event-time', text: item.time });
+        appendHabitLink(entry, item);
+        entry.createEl('span', { text: weekdays.filter(day => item.days.includes(day.day)).map(day => day.label).join(', ') || 'No days' });
+      });
+    }
+  }
+
+  refreshSubHabitTimeline() {
+    if (!this.timelineContainer) return;
+    this.renderSubHabitTimeline(this.timelineContainer).catch(error => {
+      console.error('[HabitRadar] unable to refresh sub-habit timeline:', error);
+      new Notice('Habit Radar: could not refresh sub-habit timeline.');
+    });
   }
 
   addNumberSetting(containerEl, name, description, key, minimum) {
