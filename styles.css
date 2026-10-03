@@ -53,81 +53,30 @@ body {
   box-sizing: border-box;
 }
 
-/* ── Dashboard navigation and daily overview ───────────────── */
-.hr-dashboard-toolbar {
-  display: grid;
-  gap: 10px;
-  padding: 12px 16px 0;
-  width: 100%;
-  max-width: 780px;
-  margin: 0 auto;
-  box-sizing: border-box;
-}
-
-.hr-dashboard-tabs {
-  display: flex;
-  width: 100%;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--hr-track);
-}
-
-.hr-dashboard-tab {
-  flex: 1;
-  border: 0;
-  border-radius: 7px;
-  padding: 7px 13px;
-  background: transparent;
-  color: var(--hr-text-muted);
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.hr-dashboard-tab.is-active {
-  background: var(--hr-surface-2);
-  color: var(--hr-text);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
-}
-
-.hr-dashboard-search {
-  min-width: 0;
-  height: 36px;
-  border: 1px solid var(--hr-border);
-  border-radius: 9px;
-  padding: 0 11px;
-  background: var(--hr-surface);
-  color: var(--hr-text);
-}
-
 .hr-nn-summary {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin: 0 0 9px;
-}
-
-.hr-nn-summary .hr-widget-heading {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 5px;
+  gap: clamp(5px, 1.8vw, 12px);
+  width: 100%;
+  margin: 0 0 10px;
+  min-height: 26px;
+  white-space: nowrap;
 }
+
+.hr-nn-icon { font-size: clamp(15px, 4vw, 20px); }
+.hr-nn-count { flex: 0 0 auto; font-size: clamp(10px, 2.8vw, 12px); }
 
 .hr-nn-boxes {
   display: flex;
-  grid-column: 1 / -1;
-  gap: 4px;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 12px;
+  gap: clamp(2px, .8vw, 5px);
 }
 
 .hr-nn-box {
   flex: 1 1 0;
-  min-width: 0;
-  height: 12px;
+  min-width: 4px;
+  height: clamp(8px, 2.4vw, 13px);
   border: 1px solid var(--hr-text-faint);
   border-radius: 3px;
   background: var(--hr-track);
@@ -138,14 +87,15 @@ body {
   background: var(--hr-accent);
 }
 
-.hr-nn-box.is-unused {
-  opacity: .35;
+.hr-nn-box.is-not-due {
+  border-style: dashed;
+  background: transparent;
 }
 
 .hr-nn-risk {
-  justify-self: end;
+  flex: 0 0 auto;
   color: var(--hr-danger);
-  font-size: 10px;
+  font-size: clamp(9px, 2.5vw, 11px);
   font-weight: 700;
 }
 
@@ -345,203 +295,6 @@ body {
   cursor: pointer;
 }
 
-.hr-week-view {
-  display: block;
-}
-
-.hr-week-view .habit-section-label {
-  margin: 0 0 6px;
-}
-
-.hr-week-scroll {
-  width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  padding-bottom: 4px;
-}
-
-.hr-week-heatmap {
-  display: grid;
-  grid-template-columns: minmax(105px, 1fr) repeat(7, 30px);
-  align-items: center;
-  column-gap: 5px;
-  row-gap: 7px;
-  min-width: 350px;
-}
-
-.hr-week-heatmap-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(105px, 1fr) repeat(7, 30px);
-  align-items: center;
-  gap: 5px;
-  padding: 4px 0 7px;
-  background: var(--background-primary);
-}
-
-.hr-week-heatmap-habit-heading {
-  color: var(--hr-text-muted);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.hr-week-heatmap-day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  color: var(--hr-text-muted);
-  font-size: 9px;
-}
-
-.hr-week-heatmap-day strong {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--hr-text);
-  font-size: 10px;
-}
-
-.hr-week-heatmap-day.is-today strong {
-  background: var(--hr-accent);
-  color: #000;
-}
-
-.hr-week-heatmap-row {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(105px, 1fr) repeat(7, 30px);
-  align-items: center;
-  gap: 5px;
-}
-
-.hr-week-heatmap-title {
-  min-width: 0;
-  overflow: hidden;
-}
-
-.hr-week-heatmap-link {
-  display: block;
-  overflow: hidden;
-  padding: 5px 7px;
-  border-radius: 6px;
-  color: var(--hr-text);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-decoration: none;
-}
-
-.hr-week-heatmap-link:hover,
-.hr-week-heatmap-link:focus-visible {
-  background: var(--hr-surface-2);
-  color: var(--hr-accent);
-}
-
-.hr-week-heatmap-cell {
-  position: relative;
-  width: 26px;
-  height: 26px;
-  box-sizing: border-box;
-  place-self: center;
-  border: 1px solid var(--hr-border);
-  border-radius: 6px;
-  background: var(--hr-surface-2);
-  animation: hr-heatmap-reveal .32s cubic-bezier(.2, .75, .25, 1) backwards;
-  animation-delay: var(--heatmap-delay, 0ms);
-  transition: background-color .2s ease, transform .2s ease, box-shadow .2s ease;
-}
-
-.hr-week-heatmap-cell:hover {
-  z-index: 1;
-  transform: scale(1.18);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
-}
-
-.hr-week-heatmap-cell.is-complete,
-.hr-week-heatmap-legend .is-complete::before {
-  border-color: var(--hr-accent);
-  background: var(--hr-accent);
-}
-
-.hr-week-heatmap-cell.is-missed,
-.hr-week-heatmap-legend .is-missed::before {
-  border-color: var(--hr-danger);
-  background: var(--hr-danger);
-}
-
-.hr-week-heatmap-cell.is-rest,
-.hr-week-heatmap-legend .is-rest::before {
-  border-style: dashed;
-  background: transparent;
-}
-
-.hr-week-heatmap-legend .is-upcoming::before {
-  background: var(--hr-surface-2);
-  opacity: .5;
-}
-
-.hr-week-heatmap-cell.is-future {
-  opacity: .4;
-}
-
-.hr-week-heatmap-cell.is-upcoming {
-  background: transparent;
-}
-
-.hr-week-heatmap-cell.is-today {
-  outline: 2px solid var(--hr-accent);
-  outline-offset: 2px;
-}
-
-@keyframes hr-heatmap-reveal {
-  from { opacity: 0; transform: scale(.55); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-.hr-week-heatmap-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 10px;
-  color: var(--hr-text-muted);
-  font-size: 10px;
-}
-
-.hr-week-heatmap-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.hr-week-heatmap-legend span::before {
-  content: '';
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  border: 1px solid var(--hr-border);
-  border-radius: 3px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hr-week-heatmap-cell {
-    animation: none;
-    transition: none;
-  }
-
-  .hr-week-heatmap-cell:hover {
-    transform: none;
-    box-shadow: none;
-  }
-}
-
 /* ── Section labels ─────────────────────────────────────────── */
 .habit-section-label {
   font-size: 10px;
@@ -551,15 +304,6 @@ body {
   color: var(--text-muted);
   padding: 10px 2px 4px;
   margin-top: 4px;
-}
-
-.habit-dashboard-entry {
-  position: relative;
-  margin-bottom: 4px;
-}
-
-.habit-dashboard-entry.is-expanded {
-  z-index: 20;
 }
 
 /* ── Timeless wrapper ───────────────────────────────────────── */
@@ -1171,14 +915,14 @@ body {
 
 /* ── Banners ────────────────────────────────────────────────── */
 .habit-cooldown-banner {
-  margin-top: 16px;
-  padding: 10px 14px;
+  margin: 0 0 9px;
+  padding: 8px 12px;
   border-radius: 10px;
   background: var(--hr-cooldown-bg);
   border: 1px solid var(--hr-cooldown-border);
   font-size: 12px;
   color: var(--hr-text-muted);
-  text-align: center;
+  text-align: left;
 }
 
 /* ── Misc buttons ───────────────────────────────────────────── */
@@ -1210,139 +954,6 @@ body {
   }
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   STATS CODEBLOCK  ( ```habit-stats``` )
-═══════════════════════════════════════════════════════════════ */
-.hr-stats-block {
-  background: var(--hr-surface);
-  border-radius: 16px;
-  padding: 16px;
-  border: 1px solid var(--hr-border);
-}
-
-.hr-stats-loading {
-  color: var(--hr-text-muted);
-  font-size: 12px;
-  text-align: center;
-  padding: 20px;
-}
-
-/* ── XP / level / streak row ──────────────────────────────────── */
-.hr-stat-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 6px;
-  border-radius: 10px;
-  transition: background .12s;
-}
-
-.hr-stat-row.hr-stat-overall {
-  background: var(--hr-surface-2);
-  padding: 12px 10px;
-  margin-bottom: 10px;
-  border: 1px solid rgba(var(--hr-accent-rgb), .15);
-}
-
-.hr-stat-row.hr-stat-clickable {
-  cursor: pointer;
-}
-
-.hr-stat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.hr-stat-ring {
-  position: relative;
-  flex-shrink: 0;
-  width: 50px;
-  height: 50px;
-}
-
-.hr-stat-ring svg {
-  width: 50px;
-  height: 50px;
-  display: block;
-}
-
-.hr-stat-ring-icon {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  pointer-events: none;
-}
-
-.hr-stat-mid {
-  flex: 1;
-  min-width: 0;
-}
-
-.hr-stat-label {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--hr-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hr-stat-overall .hr-stat-label {
-  font-size: 15px;
-}
-
-.hr-stat-xpline {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.hr-stat-lvl {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--hr-accent);
-}
-
-.hr-stat-xp {
-  font-size: 10px;
-  color: var(--hr-text-muted);
-}
-
-.hr-stat-bar-bg {
-  height: 4px;
-  border-radius: 3px;
-  background: var(--hr-track);
-  overflow: hidden;
-  margin-top: 5px;
-}
-
-.hr-stat-bar-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--hr-accent), var(--hr-accent-2));
-  transition: width .4s ease;
-}
-
-.hr-stat-streak {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex-shrink: 0;
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--hr-accent);
-  min-width: 32px;
-}
-
-.hr-stat-streak-fire {
-  font-size: 12px;
-}
-
 /* ── Sub-habit editor modal ─────────────────────────────────── */
 .habit-subedit-modal { width: min(640px, 92vw); }
 .habit-subedit-modal-all { width: min(680px, 94vw); }
@@ -1358,12 +969,12 @@ body {
 .habit-subedit-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   margin: 4px 0 12px;
 }
 .habit-subedit-row {
   position: relative;
-  padding: 8px 8px 8px 26px;
+  padding: 5px 7px 5px 23px;
   border: 1px solid var(--hr-border);
   border-radius: 8px;
   background: var(--hr-surface);
@@ -1372,7 +983,7 @@ body {
 .habit-subedit-row.drag-over { border-color: var(--hr-accent); }
 .habit-subedit-handle {
   position: absolute;
-  left: 6px; top: 9px;
+  left: 5px; top: 7px;
   cursor: grab;
   color: var(--hr-text-faint);
   user-select: none;
@@ -1380,24 +991,28 @@ body {
 .habit-subedit-main {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 5px;
 }
 .habit-subedit-main input[type="text"] {
-  flex: 1 1 120px;
-  min-width: 90px;
+  flex: 1 1 100px;
+  min-width: 70px;
 }
-.habit-subedit-main .habit-subedit-time { flex: 1 1 150px; }
-.habit-subedit-hint {
-  font-size: 11px;
-  color: var(--hr-text-muted);
+.habit-subedit-main .habit-subedit-time { flex: 0 1 145px; }
+.habit-subedit-main .habit-subedit-days { flex: 0 0 auto; max-width: 110px; }
+.habit-subedit-chain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 4px;
+  color: var(--hr-text-muted);
+  font-size: 11px;
 }
+.habit-subedit-chain select { flex: 1; min-width: 0; }
 .habit-subedit-action {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .habit-subedit-action .habit-subedit-actval { flex: 1 1 auto; }
 .habit-subedit-invalid { border-color: var(--hr-danger) !important; }
@@ -1415,6 +1030,34 @@ body {
   padding: 2px 6px;
 }
 .habit-subedit-del:disabled { opacity: .3; cursor: default; }
+.habit-subedit-order {
+  display: flex;
+  gap: 3px;
+}
+.habit-subedit-order button {
+  min-width: 27px;
+  min-height: 27px;
+  border: 1px solid var(--hr-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+}
+.habit-subedit-order button:disabled { opacity: .35; }
+.habit-subedit-extra {
+  margin-top: 3px;
+  color: var(--hr-text-muted);
+  font-size: 10px;
+}
+.habit-subedit-extra > summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 2px 0;
+}
+.habit-subedit-status {
+  flex: 1;
+  margin-right: auto;
+  color: var(--hr-text-muted);
+  font-size: 10px;
+}
 .habit-subedit-controls { margin-bottom: 14px; }
 .habit-subedit-footer {
   display: flex;
@@ -1453,73 +1096,6 @@ body {
 .habit-subedit-section-body {
   padding: 2px 0 12px;
 }
-
-/* ── Stats habit card: details left, snake calendar right ───── */
-.hr-hk-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--hr-surface);
-  border: 1px solid var(--hr-border);
-  border-radius: 10px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
-}
-.hr-hk-details { flex: 1 1 200px; min-width: 0; }
-.hr-hk-cal { flex: 0 0 auto; overflow-x: auto; }
-
-.hcal { display: grid; grid-template-columns: repeat(7, 13px); grid-auto-rows: 13px; gap: 3px; }
-.hcal-cell {
-  width: 13px;
-  height: 13px;
-  border-radius: 3px;
-  background: var(--hr-track);
-  position: relative;
-}
-.hcal-miss   { background: var(--hr-track); }
-.hcal-off    { background: var(--hr-track); opacity: .3; }
-.hcal-future { background: var(--hr-track); opacity: .12; }
-.hcal-done   { background: var(--hr-accent); border-radius: 2px; }
-.hcal-cap-s, .hcal-cap-e { border-radius: 6px; }
-.hcal-b-right { box-shadow:  3px 0 0 0 var(--hr-accent); }
-.hcal-b-left  { box-shadow: -3px 0 0 0 var(--hr-accent); }
-.hcal-b-down  { box-shadow:  0 3px 0 0 var(--hr-accent); }
-.hcal-today { outline: 1.5px solid var(--hr-text-muted); outline-offset: -1.5px; }
-.hcal-len {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 8px;
-  font-weight: 800;
-  color: var(--hr-on-accent);
-  pointer-events: none;
-}
-
-/* Completion graph */
-.hr-cgraph {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 44px;
-  margin: 4px 0 12px;
-}
-.hr-cgraph-col {
-  flex: 1;
-  min-width: 2px;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-}
-.hr-cgraph-fill {
-  width: 100%;
-  background: var(--hr-accent);
-  border-radius: 2px 2px 0 0;
-  min-height: 2px;
-}
-.hr-cgraph-today .hr-cgraph-fill { outline: 1px solid var(--hr-text-muted); }
 
 /* ── Sub-habit action affordance + overdue accent ───────────── */
 .habit-overdue .habit-compact-row { box-shadow: inset 2px 0 0 var(--hr-warn); }
@@ -1790,26 +1366,112 @@ body {
     border-color: var(--hr-accent);
     color: var(--hr-accent);
   }
-  .hr-stat-row.hr-stat-clickable:hover {
-    background: var(--hr-surface-2);
-  }
   .habit-subedit-section > summary:hover { color: var(--hr-accent); }
 }
 
 @media (max-width: 480px) {
-  .hr-dashboard-toolbar {
-    gap: 7px;
-    padding-inline: 11px;
+  .habit-subedit-modal-all {
+    width: 100%;
+    max-width: 100%;
+    max-height: 100dvh;
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
   }
 
-  .hr-dashboard-tab {
-    padding-inline: 9px;
-    font-size: 11px;
+  .habit-subedit-sections {
+    max-height: calc(100dvh - 105px);
+    padding: 0 4px 8px 0;
   }
 
-  .hr-dashboard-search {
-    height: 34px;
-    font-size: 11px;
+  .habit-subedit-section {
+    padding-inline: 8px;
+  }
+
+  .habit-subedit-row {
+    padding: 6px 6px 6px 24px;
+  }
+
+  .habit-subedit-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 34px;
+    gap: 4px;
+  }
+
+  .habit-subedit-main .habit-subedit-name {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    font-size: 16px;
+  }
+
+  .habit-subedit-main .habit-subedit-time {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    font-size: 16px;
+  }
+
+  .habit-subedit-main .habit-subedit-days {
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
+    max-width: none;
+    min-height: 34px;
+    font-size: 16px;
+  }
+
+  .habit-subedit-main .habit-subedit-del {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 34px;
+    min-height: 34px;
+    border: 1px solid var(--hr-border);
+    border-radius: 8px;
+  }
+
+  .habit-subedit-action {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .habit-subedit-action select,
+  .habit-subedit-action input,
+  .habit-subedit-action button,
+  .habit-subedit-chain select {
+    min-width: 0;
+    min-height: 42px;
+    font-size: 16px;
+  }
+
+  .habit-subedit-order button {
+    min-width: 34px;
+    min-height: 34px;
+  }
+
+  .habit-subedit-order {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .habit-subedit-action .habit-subedit-actval {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .habit-subedit-chain {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .habit-subedit-controls button,
+  .habit-subedit-footer button {
+    min-height: 42px;
+    padding-inline: 16px;
   }
 
   .habit-dashboard-scroll {
