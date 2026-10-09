@@ -4,7 +4,8 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 
 ## Features
 
-- Daily dashboard with cooldown-aware check-ins and a visible cooldown start time.
+- Daily dashboard in the left sidebar with cooldown-aware check-ins and a cooldown banner shown only while cooldown is active.
+- Statistics page with current-month completion rankings, per-habit progress, and monthly level comparisons.
 - Sub-habits, including cross-habit chain prerequisites, an optional weekly timeline in settings, and actions that open a URL, note, or Obsidian command.
 - Weekday, weekend, or everyday sub-habit schedules; sub-habit settings autosave as you edit.
 - Per-habit and overall streaks and completion history.
@@ -29,7 +30,7 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 
 1. Create a folder of habit Markdown notes, or choose an existing one.
 2. Set that folder in **Settings → Habit Radar Settings → Habit folder**.
-3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The daily dashboard shows the cooldown start, non-negotiable progress, and today's scheduled habits.
+3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Select **Statistics** to review habit performance and monthly levels; historical level comparisons are recorded from the first month the plugin observes.
 4. Optionally configure water tracking, cooldown times, timezone, Flex Mode, and non-negotiable sub-habits in plugin settings.
 
 The settings tab can display a weekly **Sub-habit timeline**, placing each sub-habit on its parent habit's scheduled weekdays and configured time. Click an entry to open its habit note, or use **Edit sub-habits…** to update the schedule; changes autosave. Each sub-habit can be scheduled every day, weekdays, or weekends. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit; linked chain entries appear after their prerequisite in the timeline.

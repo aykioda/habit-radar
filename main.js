@@ -293,6 +293,18 @@ function pooledLevel(habits, xpKey, levelKey) {
 function calcOverallLevel(habits) { return pooledLevel(habits, 'xp', 'level'); }
 function calcOverallMonthlyLevel(habits) { return pooledLevel(habits, 'monthlyXp', 'monthlyLevel'); }
 
+function normalizeMonthlyHistory(history) {
+  if (!Array.isArray(history)) return [];
+  const byMonth = new Map();
+  history.forEach(entry => {
+    if (!entry || !/^\d{4}-\d{2}$/.test(entry.month)) return;
+    const level = Number(entry.level), xp = Number(entry.xp);
+    if (!Number.isFinite(level) || level < 1 || !Number.isFinite(xp) || xp < 0) return;
+    byMonth.set(entry.month, { month: entry.month, level, xp });
+  });
+  return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
+}
+
 /* ── Cooldown helpers ───────────────────────────────────────── */
 function momentInCooldown(m, settings) {
   if (!isValidTime(settings.cooldownStart) || !isValidTime(settings.cooldownEnd)) return false;
@@ -753,6 +765,19 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
       f.streakSchedule = backup.streakSchedule;
       appliedMissing = { ...appliedMissing, streakSchedule: backup.streakSchedule };
     }
+    let monthlyHistory = normalizeMonthlyHistory(f.monthlyHistory ?? backup?.monthlyHistory);
+    const currentMonth = hrNow().format('YYYY-MM');
+    if (f.monthlyPeriod && f.monthlyPeriod !== currentMonth
+        && /^\d{4}-\d{2}$/.test(f.monthlyPeriod)) {
+      monthlyHistory = normalizeMonthlyHistory([
+        ...monthlyHistory,
+        { month: f.monthlyPeriod, level: Number(f.monthlyLevel), xp: Number(f.monthlyXp) },
+      ]);
+    }
+    if (JSON.stringify(monthlyHistory) !== JSON.stringify(f.monthlyHistory)) {
+      f.monthlyHistory = monthlyHistory;
+      appliedMissing = { ...appliedMissing, monthlyHistory };
+    }
 
     const legacyFields = ['plannedTime', 'subAction', 'slotIds', 'subDependsOn', 'subHabitDays'];
     const hasLegacyFields = legacyFields.some(key => key in f);
@@ -842,6 +867,7 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
   if (!Number.isFinite(monthlyLevel) || monthlyLevel < 1) monthlyLevel = 1;
   let monthlyXp = monthCurrent ? Number(fm.monthlyXp) : 0;
   if (!Number.isFinite(monthlyXp) || monthlyXp < 0) monthlyXp = 0;
+  const monthlyHistory = normalizeMonthlyHistory(fm.monthlyHistory);
 
   // slotsDoneToday is only valid for the current calendar day.
   const storedDate     = fm.timesTodayDate ?? null;
@@ -873,6 +899,7 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
     missed: countMissedDays(streakSchedule, lastCompletedDate, today),
     level, xp, xpNeeded: xpForLevel(level),
     monthlyLevel, monthlyXp, monthlyXpNeeded: xpForLevel(monthlyLevel), monthKey,
+    monthlyHistory,
     monthlyPeriod: fm.monthlyPeriod ?? null,
     slotsDoneToday, xpToday, xpTodayDate, xpTodayPeriod,
     todayKey: today, todayActive, doneToday,
@@ -902,6 +929,7 @@ function habitPersistPayload(h, liveState) {
     level:             liveState.level,
     monthlyXp:         liveState.monthlyXp,
     monthlyLevel:      liveState.monthlyLevel,
+    monthlyHistory:    liveState.monthlyHistory,
     monthlyPeriod:     liveState.monthKey,
     slotsDoneToday:    liveState.slotsDoneToday,
     timesTodayDate:    h.todayKey,
@@ -929,6 +957,7 @@ function habitBackupPayload(h, liveState) {
     xp:                liveState.xp,
     monthlyXp:         liveState.monthlyXp,
     monthlyLevel:      liveState.monthlyLevel,
+    monthlyHistory:    liveState.monthlyHistory,
     monthlyPeriod:     liveState.monthKey,
     bitmapEpoch:       liveState.bitmapEpoch,
     completionBitmap:  liveState.bitmapHex,
@@ -943,6 +972,7 @@ function makeLiveState(h) {
     level:             h.level,
     monthlyXp:         h.monthlyXp,
     monthlyLevel:      h.monthlyLevel,
+    monthlyHistory:    [...h.monthlyHistory],
     monthKey:          h.monthKey,
     slotsDoneToday:    [...h.slotsDoneToday],
     xpToday:           h.xpToday,
@@ -1202,6 +1232,12 @@ class HabitDashboardView extends ItemView {
     root.addClass('habit-dashboard-view');
     const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
 
+    this._buildPageNavigation(scroll);
+    if (this._activePage === 'statistics') {
+      this._buildStatistics(scroll, habits);
+      return;
+    }
+
     this._buildCooldownStarted(scroll);
     const today = hrNow();
     const dow = today.day();
@@ -1228,11 +1264,97 @@ class HabitDashboardView extends ItemView {
     }
   }
 
+  _buildPageNavigation(container) {
+    const nav = container.createEl('nav', { cls: 'hr-page-nav', attr: { 'aria-label': 'Habit Radar pages' } });
+    [['dashboard', 'Dashboard'], ['statistics', 'Statistics']].forEach(([page, label]) => {
+      const button = nav.createEl('button', { text: label, attr: { type: 'button' } });
+      if ((this._activePage || 'dashboard') === page) button.addClass('is-active');
+      button.setAttribute('aria-current', (this._activePage || 'dashboard') === page ? 'page' : 'false');
+      button.onclick = () => {
+        this._activePage = page;
+        this._render();
+      };
+    });
+  }
+
   _buildCooldownStarted(container) {
+    if (!isInCooldown(this.plugin.settings)) return;
     const time = this.plugin.settings.cooldownStart;
     const banner = container.createEl('div', { cls: 'habit-cooldown-banner' });
-    const label = isInCooldown(this.plugin.settings) ? 'started' : 'starts';
-    banner.createEl('span', { text: `🌙 Cooldown ${label} at ${time}` });
+    banner.createEl('span', { text: `🌙 Cooldown active since ${time}` });
+  }
+
+  _buildStatistics(container, habits) {
+    const month = hrNow().format('YYYY-MM');
+    const stats = habits.map(habit => {
+      const start = moment(month, 'YYYY-MM').startOf('month');
+      const end = hrNow().startOf('day');
+      let scheduled = 0, completed = 0;
+      for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
+        if (!habit.activeDays.includes(day.day())) continue;
+        scheduled++;
+        if (habit.instanceSet.has(day.format(DATE_FMT))) completed++;
+      }
+      return { habit, scheduled, completed, rate: scheduled ? completed / scheduled : 0 };
+    });
+    const ranked = stats.filter(item => item.scheduled > 0).sort((a, b) => b.rate - a.rate);
+    const summary = container.createEl('section', { cls: 'hr-stats-summary' });
+    const monthlyLevel = calcOverallMonthlyLevel(habits);
+    const lifetimeLevel = calcOverallLevel(habits);
+    const levelCard = summary.createEl('div', { cls: 'hr-stat-card' });
+    levelCard.createEl('span', { cls: 'hr-stat-label', text: `${hrNow().format('MMMM')} level` });
+    levelCard.createEl('strong', { text: `Lv ${monthlyLevel.level}` });
+    levelCard.createEl('span', { cls: 'hr-stat-detail', text: `${monthlyLevel.xp} / ${monthlyLevel.xpNeeded} XP · lifetime Lv ${lifetimeLevel.level}` });
+
+    const top = ranked[0], bottom = ranked[ranked.length - 1];
+    [[top, 'Best habit'], [bottom, 'Needs attention']].forEach(([item, label]) => {
+      const card = summary.createEl('div', { cls: 'hr-stat-card' });
+      card.createEl('span', { cls: 'hr-stat-label', text: label });
+      card.createEl('strong', { text: item ? `${item.habit.icon} ${item.habit.label}` : 'No scheduled habits' });
+      card.createEl('span', { cls: 'hr-stat-detail', text: item ? `${Math.round(item.rate * 100)}% · ${item.completed}/${item.scheduled} scheduled days` : 'Add scheduled habits to see a ranking' });
+    });
+
+    container.createEl('h3', { cls: 'hr-stats-heading', text: 'Level comparison by month' });
+    const historyByMonth = new Map();
+    habits.forEach(habit => habit.monthlyHistory.forEach(entry => {
+      if (!historyByMonth.has(entry.month)) historyByMonth.set(entry.month, new Map());
+      historyByMonth.get(entry.month).set(habit.file.path, entry);
+    }));
+    historyByMonth.set(month, new Map(habits.map(habit => [habit.file.path, {
+      month, level: habit.monthlyLevel, xp: habit.monthlyXp,
+    }])));
+    const comparisons = [...historyByMonth.keys()].sort().slice(-6).reverse().map(key => {
+      const snapshots = historyByMonth.get(key);
+      const covered = habits.map(habit => snapshots.get(habit.file.path)).filter(Boolean);
+      return { key, covered: covered.length, total: habits.length, level: covered.length ? pooledLevel(covered, 'xp', 'level').level : 1 };
+    });
+    const maxLevel = Math.max(1, ...comparisons.map(item => item.level));
+    const chart = container.createEl('div', { cls: 'hr-level-history' });
+    if (!comparisons.length || !habits.length) {
+      chart.createEl('p', { cls: 'hr-stats-empty', text: 'Monthly level history will appear as you use Habit Radar.' });
+    } else {
+      comparisons.forEach(item => {
+        const row = chart.createEl('div', { cls: 'hr-level-history-row' });
+        const label = moment(item.key, 'YYYY-MM').format('MMM YYYY');
+        row.createEl('span', { cls: 'hr-level-month', text: label });
+        const track = row.createEl('div', { cls: 'hr-level-track' });
+        track.createEl('div', { attr: { style: `width:${(item.level / maxLevel * 100).toFixed(1)}%` } });
+        row.createEl('strong', { cls: 'hr-level-value', text: `Lv ${item.level}` });
+        if (item.covered < item.total) row.createEl('span', { cls: 'hr-stat-detail', text: `${item.covered}/${item.total} habits` });
+      });
+    }
+
+    container.createEl('h3', { cls: 'hr-stats-heading', text: 'Habit breakdown' });
+    const breakdown = container.createEl('div', { cls: 'hr-habit-breakdown' });
+    if (!stats.length) breakdown.createEl('p', { cls: 'hr-stats-empty', text: 'No habits found.' });
+    [...stats].sort((a, b) => b.rate - a.rate).forEach(({ habit, scheduled, completed, rate }) => {
+      const row = breakdown.createEl('div', { cls: 'hr-breakdown-row' });
+      const details = row.createEl('div', { cls: 'hr-breakdown-details' });
+      details.createEl('strong', { text: `${habit.icon} ${habit.label}` });
+      details.createEl('span', { text: `${completed}/${scheduled} days · ${Math.round(rate * 100)}% · Lv ${habit.monthlyLevel} monthly / Lv ${habit.level} lifetime · ${habit.streakBest} best streak` });
+      const track = row.createEl('div', { cls: 'hr-breakdown-track' });
+      track.createEl('div', { attr: { style: `width:${(rate * 100).toFixed(1)}%` } });
+    });
   }
 
   _buildNonNegotiableSummary(container, habits) {
@@ -2109,7 +2231,7 @@ class HabitRadarPlugin extends Plugin {
     const { workspace } = this.app;
     let leaf = workspace.getLeavesOfType(VIEW_TYPE_DASHBOARD)[0];
     if (!leaf) {
-      leaf = workspace.getLeaf('tab');
+      leaf = workspace.getLeftLeaf(false);
       await leaf.setViewState({ type: VIEW_TYPE_DASHBOARD, active: true });
     }
     workspace.revealLeaf(leaf);
