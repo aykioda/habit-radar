@@ -2,12 +2,11 @@
 
 const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, Modal, FuzzySuggestModal, TFile, moment } = require('obsidian');
 
-// Optional timezone override in minutes; null uses device local time.
-let TZ_OFFSET_MIN = null;
-function hrNow() { return TZ_OFFSET_MIN == null ? moment() : moment().utcOffset(TZ_OFFSET_MIN); }
+function hrNow() { return moment(); }
 
 /* ── Constants ─────────────────────────────────────────────── */
 const VIEW_TYPE_DASHBOARD  = 'habit-dashboard-view';
+const VIEW_TYPE_PROGRESS   = 'habit-progress-view';
 const DATE_FMT             = 'YYYY-MM-DD';
 const SLOT_BUFFER_MINS     = 5;   // grace window around a slot's edges
 const SLOT_EXPAND_MINS     = 10;  // how early a card expands before a slot starts
@@ -19,6 +18,7 @@ const STREAK_BONUS_CAP_DAYS = 100;
 const CHAIN_BONUS_PER_LINK  = 0.05; // +5% XP per prior sub-habit a chain link required
 const RANDOM_REWARD_CHANCE = 0.12;
 const RANDOM_REWARD_MAX_XP = 3;
+const NON_NEG_STREAK_LOOKBACK_DAYS = 2600;
 
 // Completion bitmap is used only for history displays.
 const BITMAP_WINDOW_DAYS   = 128;
@@ -42,12 +42,7 @@ const DEFAULT_SETTINGS = {
   waterIncrement:  250,
   // Selected sub-habits whose incomplete state can remove that day's XP.
   nonNegotiables: [],
-  // Timezone override in hours (e.g. -5, 9, 5.5). '' = device local.
-  tzOffset: '',
-  // Planned range during which off-window check-ins retain their streak bonus.
-  flexStart: '',
-  flexEnd:   '',
-  showSubHabitTimeline: true,
+  flexModeActive: false,
   pythonScriptPath: '',
   pythonExecutable: 'python3',
 };
@@ -67,6 +62,7 @@ const REQUIRED_FM = {
   lastCompletedDate:  null,
   totalCompletions:   0,
   totalChecks:        0,
+  verifiedChecks:     0,
 };
 const COMPACTABLE_FM_DEFAULTS = {
   icon:               '❓',
@@ -79,6 +75,7 @@ const COMPACTABLE_FM_DEFAULTS = {
   lastCompletedDate:  null,
   totalCompletions:   0,
   totalChecks:        0,
+  verifiedChecks:     0,
 };
 // Bitmap fields need a date-dependent default and are handled in ensureHabitFormat.
 
@@ -87,14 +84,6 @@ function isValidTime(str) {
   if (!/^\d{1,2}:\d{2}$/.test(str)) return false;
   const [h, m] = str.split(':').map(Number);
   return h >= 0 && h <= 23 && m >= 0 && m <= 59;
-}
-
-function parseTimezoneOffset(value) {
-  const text = String(value ?? '').trim();
-  if (!text) return null;
-  if (!/^-?\d+(?:\.\d+)?$/.test(text)) return NaN;
-  const hours = Number(text);
-  return Number.isFinite(hours) && hours >= -12 && hours <= 14 ? Math.round(hours * 60) : NaN;
 }
 
 // Normalise a sub-habit time to any, chain, a time, or a time range.
@@ -366,12 +355,9 @@ function habitInteractable(h, settings) {
   return { allowed: hasCooldownSlot, penalty: false };
 }
 
-// Check whether today's date is inside the planned Flex Mode range.
+// Flex Mode lets timed slots be checked in outside their normal time window.
 function isFlexModeActive(settings) {
-  const { flexStart, flexEnd } = settings;
-  if (!flexStart || !flexEnd) return false;
-  const today = hrNow().format(DATE_FMT);
-  return today >= flexStart && today <= flexEnd;
+  return settings.flexModeActive === true;
 }
 
 // A chain slot unlocks after every preceding slot is complete.
@@ -914,6 +900,8 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
   if (!Number.isFinite(totalCompletions) || totalCompletions < 0) totalCompletions = 0;
   let totalChecks = Number(fm.totalChecks);
   if (!Number.isFinite(totalChecks) || totalChecks < 0) totalChecks = totalCompletions;
+  let verifiedChecks = Number(fm.verifiedChecks);
+  if (!Number.isFinite(verifiedChecks) || verifiedChecks < 0) verifiedChecks = 0;
 
   // Monthly XP resets by period stamp; penalties never affect lifetime XP.
   const monthKey = moment(today, DATE_FMT).format('YYYY-MM');
@@ -949,7 +937,7 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
     instanceSet, instances,   // display-only, decoded from the bitmap
     bitmapHex, bitmapEpoch,
     streak: currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, today, streakSchedule),
-    streakCurrent, streakBest, lastCompletedDate, totalCompletions, totalChecks,
+    streakCurrent, streakBest, lastCompletedDate, totalCompletions, totalChecks, verifiedChecks,
     streakSchedule,
     missed: countMissedDays(streakSchedule, lastCompletedDate, today),
     level, xp, xpNeeded: xpForLevel(level),
@@ -997,6 +985,7 @@ function habitPersistPayload(h, liveState) {
     streakSchedule:    liveState.streakSchedule,
     totalCompletions:  liveState.totalCompletions,
     totalChecks:       liveState.totalChecks,
+    verifiedChecks:    liveState.verifiedChecks,
     bitmapEpoch:       liveState.bitmapEpoch,
     completionBitmap:  liveState.bitmapHex,
   };
@@ -1010,6 +999,7 @@ function habitBackupPayload(h, liveState) {
     streakSchedule:    liveState.streakSchedule,
     totalCompletions:  liveState.totalCompletions,
     totalChecks:       liveState.totalChecks,
+    verifiedChecks:    liveState.verifiedChecks,
     level:             liveState.level,
     xp:                liveState.xp,
     monthlyXp:         liveState.monthlyXp,
@@ -1041,6 +1031,7 @@ function makeLiveState(h) {
     streakSchedule:    h.streakSchedule,
     totalCompletions:  h.totalCompletions,
     totalChecks:       h.totalChecks,
+    verifiedChecks:    h.verifiedChecks,
     bitmapHex:         h.bitmapHex,
     bitmapEpoch:       h.bitmapEpoch,
   };
@@ -1049,6 +1040,7 @@ function makeLiveState(h) {
 // Apply check-in rewards to lifetime and monthly XP.
 function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0) {
   liveState.totalChecks = (liveState.totalChecks || 0) + 1;
+  liveState.verifiedChecks = (liveState.verifiedChecks || 0) + 1;
   const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey, liveState.streakSchedule);
   const base = xpPerPress(streak, penalty);
   const chainBonus = base * (chainMultiplier - 1);
@@ -1291,13 +1283,10 @@ class HabitDashboardView extends ItemView {
     root.addClass('habit-dashboard-view');
     const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
 
-    this._buildPageNavigation(scroll);
-    if (this._activePage === 'statistics') {
-      this._buildStatistics(scroll, habits);
-      return;
-    }
-
     this._buildCooldownStarted(scroll);
+    if (s.flexModeActive) {
+      scroll.createEl('div', { cls: 'habit-flex-mode-banner', text: 'Flex Mode is active' });
+    }
     const today = hrNow();
     const dow = today.day();
     const scheduled = habits.filter(h => h.activeDays.includes(dow));
@@ -1321,22 +1310,6 @@ class HabitDashboardView extends ItemView {
       scroll.createEl('div', { cls: 'habit-section-label', text: '◷' });
       this._buildTimeline(scroll, timed);
     }
-  }
-
-  _buildPageNavigation(container) {
-    const nav = container.createEl('nav', { cls: 'hr-page-nav', attr: { 'aria-label': 'Habit Radar pages' } });
-    [['dashboard', 'Dashboard'], ['statistics', 'Statistics']].forEach(([page, label]) => {
-      const button = nav.createEl('button', { text: label, attr: { type: 'button' } });
-      if ((this._activePage || 'dashboard') === page) button.addClass('is-active');
-      button.setAttribute('aria-current', (this._activePage || 'dashboard') === page ? 'page' : 'false');
-      button.onclick = () => {
-        this._activePage = page;
-        this._render().catch(error => {
-          console.error('[HabitRadar] dashboard page render failed:', error);
-          new Notice('Habit Radar: could not display the selected page.');
-        });
-      };
-    });
   }
 
   _buildCooldownStarted(container) {
@@ -1742,7 +1715,7 @@ class HabitDashboardView extends ItemView {
       if (persisted) {
         if (reward.finished) await this.plugin._recordDailyCompletion(h.file.path, h.todayKey);
         await this.plugin.saveHabitBackup(h.file.path, habitBackupPayload(h, liveState));
-        await this.plugin._recordAchievementEvidence(h, reward);
+        await this.plugin._recordAchievementEvidence(h, liveState, reward);
         await this.plugin._evaluateAchievements();
         this.plugin._refreshDashboards();
       } else {
@@ -1759,6 +1732,89 @@ class HabitDashboardView extends ItemView {
     } finally {
       this._pressingMap.set(h.file.path, false);
     }
+  }
+}
+
+class HabitProgressView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+  getViewType() { return VIEW_TYPE_PROGRESS; }
+  getDisplayText() { return 'Habit Progress'; }
+  getIcon() { return 'bar-chart-3'; }
+  async onOpen() { this.refresh(); }
+  refresh() {
+    this._render().catch(error => {
+      console.error('[HabitRadar] progress page refresh failed:', error);
+      new Notice('Habit Radar: could not refresh progress.');
+    });
+  }
+  async _render() {
+    await this.plugin.metadataReady;
+    const sequence = (this._renderSequence || 0) + 1;
+    this._renderSequence = sequence;
+    const root = this.contentEl;
+    root.empty();
+    root.addClass('habit-progress-view');
+    const scroll = root.createDiv({ cls: 'habit-progress-scroll' });
+    scroll.createEl('h2', { text: 'Statistics' });
+    const habits = await loadHabits(this.app, this.plugin.settings.habitFolder, this.plugin.habitBackups);
+    if (sequence !== this._renderSequence) return;
+    HabitDashboardView.prototype._buildStatistics.call(this, scroll, habits);
+    await this._buildAchievementProgress(scroll, sequence);
+  }
+  async _buildAchievementProgress(container, sequence) {
+    const evidence = this.plugin.runState.achievementEvidence;
+    const vaultProgress = this.plugin.achievements
+      ? await this.plugin.achievements.readVault() : null;
+    const snapshot = this.plugin.achievements
+      ? await this.plugin.buildAchievementSnapshot() : null;
+    if (sequence !== this._renderSequence) return;
+    container.createEl('h2', { text: 'Achievement progress' });
+    if (snapshot) {
+      new Setting(container)
+        .setName('Lifetime level')
+        .setDesc(`Level ${snapshot.level} · next milestones: 10, 25, 50, 100.`);
+      new Setting(container)
+        .setName('Habit streaks')
+        .setDesc(`Best current streak ${snapshot.maxStreak} days · full-house streak ${snapshot.fullHouseStreak}/30 days.`);
+    }
+    new Setting(container)
+      .setName('Hydrated')
+      .setDesc(`${evidence.waterBonusDates.length}/30 unique days with a positive water XP bonus. Dates are recorded after successful check-ins and synced with plugin data.`);
+
+    (this.plugin.settings.nonNegotiables || []).forEach((reference, index) => {
+      const split = reference.lastIndexOf('::');
+      const path = split < 0 ? reference : reference.slice(0, split);
+      const streak = snapshot?.nonNegotiables[index]?.streak ?? 0;
+      new Setting(container)
+        .setName(`Non-negotiable: ${path.split('/').pop()}`)
+        .setDesc(`${streak} consecutive scheduled days verified. Progress starts when tracking begins; past sub-habit history cannot be reconstructed.`);
+    });
+
+    if (vaultProgress) {
+      new Setting(container).setName('Daily-note streak')
+        .setDesc(`${vaultProgress.dailyNoteStreak}/30 consecutive days.`);
+      new Setting(container).setName('Internal links')
+        .setDesc(`${vaultProgress.links}/100 links.`);
+      new Setting(container).setName('Vault words')
+        .setDesc(`${vaultProgress.words.toLocaleString()} / 250,000 words.`);
+      new Setting(container).setName('Habit reflections')
+        .setDesc(`${vaultProgress.reflectionNotes} verified reflection notes (Scribe: 1, Loremaster: 50).`);
+    }
+
+    container.createEl('h3', { text: 'Needs an integration or additional data' });
+    [
+      ['Phoenix', 'Habit Radar has no streak-restoration or grace-restore action to report.'],
+      ['Total Recall', 'Choose a spaced-repetition plugin before backlog-cleared events can be connected.'],
+    ].forEach(([name, description]) => {
+      new Setting(container).setName(name).setDesc(description);
+    });
+    container.createEl('p', {
+      text: 'Reflection achievements count Markdown notes with habitReflection: true and a habit: [[Habit note]] property. Older notes without these properties are not counted.',
+      cls: 'setting-item-description',
+    });
   }
 }
 
@@ -1809,6 +1865,7 @@ class AllHabitsEditorModal extends Modal {
         new Notice(`Habit Radar: could not save sub-habits for ${editor.file.basename}.`);
       });
     });
+    if (this.plugin._activeSubHabitEditor === this) this.plugin._activeSubHabitEditor = null;
     this.contentEl.empty();
   }
   async loadSections() {
@@ -1819,8 +1876,20 @@ class AllHabitsEditorModal extends Modal {
       return fm;
     }));
     this.sectionsEl.empty();
+    this.sectionsEl.createEl('h3', { text: 'Weekly timeline' });
+    this.timelineContainer = this.sectionsEl.createEl('div', { cls: 'hr-subhabit-timeline-container' });
+    this.refreshTimeline();
     this.editors = [];
     this.files.forEach((file, index) => this._buildSection(file, true, chainOptions, frontmatters[index]));
+  }
+  refreshTimeline() {
+    const renderer = this.plugin.settingsTab;
+    if (!renderer || !this.timelineContainer?.isConnected) return;
+    renderer.renderSubHabitTimeline(this.timelineContainer).catch(error => {
+      console.error('[HabitRadar] unable to refresh editor timeline:', error);
+      this.timelineContainer.empty();
+      this.timelineContainer.createEl('p', { text: 'Could not load the sub-habit schedule.' });
+    });
   }
   _buildSection(file, openByDefault, chainOptions, fm) {
     const title = fm.title || file.basename;
@@ -2103,7 +2172,9 @@ class HabitRadarPlugin extends Plugin {
         const achievements = this.achievements;
         if (!achievements || achievements.isUnlocked('first-light')) return;
         this.buildAchievementSnapshot().then(snapshot => {
-          if (snapshot.totalChecks > 0) return achievements.backfill(snapshot);
+          if (snapshot.totalChecks > 0 || snapshot.hasHistoricalCompletion) {
+            return achievements.backfill(snapshot);
+          }
         }).catch(error => {
           console.error('[HabitRadar] achievement backfill failed:', error);
           new Notice('Habit Radar: could not initialize achievement progress. See the developer console for details.');
@@ -2121,6 +2192,7 @@ class HabitRadarPlugin extends Plugin {
     }
 
     this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
+    this.registerView(VIEW_TYPE_PROGRESS, leaf => new HabitProgressView(leaf, this));
     this.app.workspace.onLayoutReady(() => this._refreshDashboards());
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
       if (leaf?.view instanceof HabitDashboardView) {
@@ -2128,7 +2200,21 @@ class HabitRadarPlugin extends Plugin {
           console.error('[HabitRadar] dashboard render failed:', error);
           new Notice('Habit Radar: could not refresh the dashboard.');
         });
+      } else if (leaf?.view instanceof HabitProgressView) {
+        leaf.view.refresh();
       }
+    }));
+    this.registerEvent(this.app.workspace.on('habit-radar:streak-restored', eventId => {
+      this.reportStreakRestored(eventId).catch(error => {
+        console.error('[HabitRadar] could not record streak restoration event:', error);
+        new Notice('Habit Radar: could not record the streak restoration achievement.');
+      });
+    }));
+    this.registerEvent(this.app.workspace.on('habit-radar:srs-backlog-cleared', (previousCount, remainingCount, eventId) => {
+      this.reportSrsBacklogCleared(previousCount, remainingCount, eventId).catch(error => {
+        console.error('[HabitRadar] could not record SRS backlog event:', error);
+        new Notice('Habit Radar: could not record the SRS achievement.');
+      });
     }));
     const isHabitPath = path => {
       const folder = this.settings.habitFolder.replace(/\/+$/, '');
@@ -2137,7 +2223,8 @@ class HabitRadarPlugin extends Plugin {
     const refreshChangedHabit = file => {
       if (!file?.path || !isHabitPath(file.path)) return;
       this._refreshDashboards();
-      this.settingsTab?.refreshSubHabitTimeline();
+      this._refreshProgressViews();
+      this._activeSubHabitEditor?.refreshTimeline();
     };
     this.registerEvent(this.app.vault.on('modify', refreshChangedHabit));
     this.registerEvent(this.app.vault.on('create', refreshChangedHabit));
@@ -2146,13 +2233,17 @@ class HabitRadarPlugin extends Plugin {
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
       if (!isHabitPath(file.path) && !isHabitPath(oldPath)) return;
       this._refreshDashboards();
-      this.settingsTab?.refreshSubHabitTimeline();
+      this._refreshProgressViews();
+      this._activeSubHabitEditor?.refreshTimeline();
       this._migrateCrossHabitChainReferences(oldPath, file.path).catch(error => {
         console.error('[HabitRadar] unable to update cross-habit chains after rename:', error);
         new Notice('Habit Radar: could not update cross-habit chain links after rename.');
       });
     }));
-    this.registerInterval(window.setInterval(() => this._refreshDashboards(), 60000));
+    this.registerInterval(window.setInterval(() => {
+      this._refreshDashboards();
+      this._refreshProgressViews();
+    }, 60000));
     this.registerInterval(window.setInterval(() => {
       this._runDailyPython().catch(error => console.error('[HabitRadar] daily Python script check failed:', error));
     }, 60000));
@@ -2163,6 +2254,28 @@ class HabitRadarPlugin extends Plugin {
       id: 'open-habit-dashboard',
       name: 'Open Habit Dashboard',
       callback: () => this._openDashboard(),
+    });
+    this.addCommand({
+      id: 'open-habit-progress',
+      name: 'Open Statistics and Achievement Progress',
+      callback: () => this._openProgress(),
+    });
+    this.addCommand({
+      id: 'toggle-flex-mode',
+      name: 'Toggle Flex Mode',
+      callback: async () => {
+        const previous = this.settings.flexModeActive;
+        this.settings.flexModeActive = !previous;
+        try {
+          await this.saveSettings();
+          this._refreshDashboards();
+          new Notice(`Habit Radar: Flex Mode ${this.settings.flexModeActive ? 'activated' : 'deactivated'}.`);
+        } catch (error) {
+          this.settings.flexModeActive = previous;
+          console.error('[HabitRadar] unable to toggle Flex Mode:', error);
+          new Notice('Habit Radar: could not update Flex Mode. See the developer console.');
+        }
+      },
     });
     this.addCommand({
       id: 'edit-sub-habits-all',
@@ -2188,8 +2301,8 @@ class HabitRadarPlugin extends Plugin {
 
   onunload() {
     this.achievements?.unload();
-    clearTimeout(this.settingsTab?._timelineRefreshTimer);
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
+    this.app.workspace.detachLeavesOfType(VIEW_TYPE_PROGRESS);
   }
 
   async loadSettings() {
@@ -2197,6 +2310,11 @@ class HabitRadarPlugin extends Plugin {
     // Old data.json was the settings object directly; detect that flat shape.
     const isLegacyFlat = raw.settings === undefined && raw.backups === undefined;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, isLegacyFlat ? raw : (raw.settings ?? {}));
+    delete this.settings.tzOffset;
+    delete this.settings.flexStart;
+    delete this.settings.flexEnd;
+    delete this.settings.showSubHabitTimeline;
+    this.settings.flexModeActive = this.settings.flexModeActive === true;
     this.settings.nonNegotiables = [...new Set(
       (Array.isArray(this.settings.nonNegotiables) ? this.settings.nonNegotiables : [])
         .filter(value => typeof value === 'string' && value)
@@ -2208,23 +2326,26 @@ class HabitRadarPlugin extends Plugin {
       || Array.isArray(this.runState.achievementEvidence)) {
       this.runState.achievementEvidence = { waterBonusDates: [], nonNegotiableDates: {} };
     }
-    this.runState.achievementEvidence.waterBonusDates = this._normalizeAchievementDates(
-      this.runState.achievementEvidence.waterBonusDates,
-    );
-    if (!this.runState.achievementEvidence.nonNegotiableDates
-      || typeof this.runState.achievementEvidence.nonNegotiableDates !== 'object'
-      || Array.isArray(this.runState.achievementEvidence.nonNegotiableDates)) {
-      this.runState.achievementEvidence.nonNegotiableDates = {};
+    const evidence = this.runState.achievementEvidence;
+    evidence.waterBonusDates = this._normalizeAchievementDates(evidence.waterBonusDates);
+    if (!evidence.nonNegotiableDates
+      || typeof evidence.nonNegotiableDates !== 'object'
+      || Array.isArray(evidence.nonNegotiableDates)) {
+      evidence.nonNegotiableDates = {};
     }
-    Object.entries(this.runState.achievementEvidence.nonNegotiableDates).forEach(([key, dates]) => {
-      this.runState.achievementEvidence.nonNegotiableDates[key] = this._normalizeAchievementDates(dates);
+    Object.entries(evidence.nonNegotiableDates).forEach(([key, dates]) => {
+      evidence.nonNegotiableDates[key] = this._normalizeAchievementDates(dates);
     });
-    this.applyTimezone();
-  }
-  applyTimezone() {
-    const offset = parseTimezoneOffset(this.settings.tzOffset);
-    TZ_OFFSET_MIN = Number.isFinite(offset) ? offset : null;
-    if (Number.isNaN(offset)) console.warn('[HabitRadar] Invalid timezone offset; using device local time.');
+    let evidenceNeedsSave = this._syncAchievementSelection(this.settings.nonNegotiables);
+    for (const key of ['streakRestored', 'srBacklogCleared']) {
+      const eventId = evidence[`${key}EventId`];
+      if (evidence[key] !== true || typeof eventId !== 'string' || !eventId.trim()) {
+        evidenceNeedsSave ||= evidence[key] !== undefined || eventId !== undefined;
+        delete evidence[key];
+        delete evidence[`${key}EventId`];
+      }
+    }
+    if (evidenceNeedsSave) await this._saveAll();
   }
   async _saveAll() {
     const previous = this._dataWriteQueue;
@@ -2236,7 +2357,30 @@ class HabitRadarPlugin extends Plugin {
     this._dataWriteQueue = previous ? previous.catch(() => {}).then(save) : save();
     await this._dataWriteQueue;
   }
-  async saveSettings() { this.applyTimezone(); await this._saveAll(); }
+  _syncAchievementSelection(selection) {
+    const evidence = this.runState.achievementEvidence;
+    const selected = [...new Set(selection.filter(value => typeof value === 'string' && value))].sort();
+    const prior = Array.isArray(evidence.selectedNonNegotiables)
+      ? [...new Set(evidence.selectedNonNegotiables.filter(value => typeof value === 'string'))].sort()
+      : null;
+    let changed = false;
+    if (prior && JSON.stringify(prior) !== JSON.stringify(selected)) {
+      const active = new Set(selected);
+      for (const key of Object.keys(evidence.nonNegotiableDates)) {
+        if (!active.has(key)) {
+          delete evidence.nonNegotiableDates[key];
+          changed = true;
+        }
+      }
+    }
+    if (JSON.stringify(prior) !== JSON.stringify(selected)) changed = true;
+    evidence.selectedNonNegotiables = selected;
+    return changed;
+  }
+  async saveSettings() {
+    this._syncAchievementSelection(this.settings.nonNegotiables || []);
+    await this._saveAll();
+  }
 
   async saveHabitBackup(path, snapshot) {
     this.habitBackups[path] = { ...snapshot, updatedAt: Date.now() };
@@ -2347,25 +2491,34 @@ class HabitRadarPlugin extends Plugin {
       && moment(date, DATE_FMT, true).isValid()))].sort();
   }
 
-  async _recordAchievementEvidence(habit, reward) {
+  async _recordAchievementEvidence(habit, liveState, reward) {
     const evidence = this.runState.achievementEvidence;
     const previousWaterDates = [...evidence.waterBonusDates];
-    const previousNonNegotiableDates = { ...evidence.nonNegotiableDates };
+    const previousNonNegotiableDates = Object.fromEntries(
+      Object.entries(evidence.nonNegotiableDates).map(([key, dates]) => [key, [...dates]]),
+    );
     const addDate = dates => this._normalizeAchievementDates([...dates, habit.todayKey]);
+    let changed = false;
     if (reward.waterBonus > 0) {
-      evidence.waterBonusDates = addDate(evidence.waterBonusDates);
+      const dates = addDate(evidence.waterBonusDates);
+      changed ||= dates.length !== evidence.waterBonusDates.length;
+      evidence.waterBonusDates = dates;
     }
     habit.slots.forEach((slot, index) => {
-      if (!habit.slotsDoneToday.includes(slotKey(slot, index))) return;
+      if (!liveState.slotsDoneToday.includes(slotKey(slot, index))) return;
       const selected = (this.settings.nonNegotiables || []).some(reference => {
         const split = reference.lastIndexOf('::');
         return split >= 0 && reference.slice(0, split) === habit.file.path
-          && [slot.id, String(index)].includes(reference.slice(split + 2));
+          && [slot.id, String(slot.origin ?? index)].includes(reference.slice(split + 2));
       });
       if (!selected) return;
       const key = `${habit.file.path}::${slot.id}`;
-      evidence.nonNegotiableDates[key] = addDate(evidence.nonNegotiableDates[key] || []);
+      const existing = evidence.nonNegotiableDates[key] || [];
+      const dates = addDate(existing);
+      changed ||= dates.length !== existing.length;
+      evidence.nonNegotiableDates[key] = dates;
     });
+    if (!changed) return;
     try {
       await this._saveAll();
     } catch (error) {
@@ -2376,12 +2529,54 @@ class HabitRadarPlugin extends Plugin {
     }
   }
 
+  async _recordAchievementSignal(signal, eventId) {
+    if (!['streakRestored', 'srBacklogCleared'].includes(signal)) {
+      throw new TypeError(`Unsupported achievement signal: ${signal}`);
+    }
+    const id = String(eventId ?? '').trim();
+    if (!id) throw new TypeError('Achievement integration events require a stable event ID.');
+    const evidence = this.runState.achievementEvidence;
+    if (evidence[signal] === true) return false;
+    evidence[signal] = true;
+    evidence[`${signal}EventId`] = id;
+    try {
+      await this._saveAll();
+    } catch (error) {
+      delete evidence[signal];
+      delete evidence[`${signal}EventId`];
+      throw error;
+    }
+    await this._evaluateAchievements();
+    return true;
+  }
+
+  async reportStreakRestored(eventId) {
+    return this._recordAchievementSignal('streakRestored', eventId);
+  }
+
+  async reportSrsBacklogCleared(previousCount, remainingCount, eventId) {
+    if (!Number.isInteger(previousCount) || previousCount < 1
+      || !Number.isInteger(remainingCount) || remainingCount !== 0) {
+      return false;
+    }
+    return this._recordAchievementSignal('srBacklogCleared', eventId);
+  }
+
   _scheduledStreak(dates, scheduledDays, todayKey) {
     const completed = new Set(dates);
-    const today = moment(todayKey, DATE_FMT, true);
-    let cursor = completed.has(todayKey) ? today.clone() : today.clone().subtract(1, 'day');
+    if (!scheduledDays.length) return 0;
+    const today = moment(todayKey, DATE_FMT, true).startOf('day');
+    let cursor = today.clone();
+    if (scheduledDays.includes(today.day()) && !completed.has(todayKey)) {
+      const [hour, minute] = this.settings.cooldownStart.split(':').map(Number);
+      const deadline = today.clone().add(hour, 'hours').add(minute, 'minutes').add(1, 'hour');
+      if (hrNow().isSameOrAfter(deadline)) return 0;
+      cursor.subtract(1, 'day');
+    } else if (!scheduledDays.includes(today.day())) {
+      cursor.subtract(1, 'day');
+    }
     let streak = 0;
-    for (let checked = 0; checked < 400; checked++, cursor.subtract(1, 'day')) {
+    for (let checked = 0; checked < NON_NEG_STREAK_LOOKBACK_DAYS; checked++, cursor.subtract(1, 'day')) {
       if (!scheduledDays.includes(cursor.day())) continue;
       if (!completed.has(cursor.format(DATE_FMT))) break;
       streak++;
@@ -2437,14 +2632,15 @@ class HabitRadarPlugin extends Plugin {
 
     return {
       level: calcOverallLevel(habits).level,
-      totalChecks: habits.reduce((total, habit) => total + habit.totalChecks, 0),
+      totalChecks: habits.reduce((total, habit) => total + habit.verifiedChecks, 0),
+      hasHistoricalCompletion: habits.some(habit => habit.totalCompletions > 0),
       maxStreak: Math.max(0, ...habits.map(habit => habit.streak)),
       maxNonNegStreak: Math.max(0, ...nonNegotiables.map(item => item.streak)),
       fullHouseStreak: overallStreak,
       perfectMonth,
       waterBonusDays: this.runState.achievementEvidence.waterBonusDates.length,
-      streakRestored: false,
-      srBacklogCleared: false,
+      streakRestored: this.runState.achievementEvidence.streakRestored === true,
+      srBacklogCleared: this.runState.achievementEvidence.srBacklogCleared === true,
       habits: habits.map(habit => ({ name: habit.label, streak: habit.streak })),
       nonNegotiables,
     };
@@ -2455,6 +2651,7 @@ class HabitRadarPlugin extends Plugin {
     try {
       const snapshot = await this.buildAchievementSnapshot();
       await this.achievements.evaluate(snapshot);
+      this._refreshProgressViews();
     } catch (error) {
       console.error('[HabitRadar] achievement evaluation failed:', error);
       new Notice('Habit Radar: could not evaluate achievements. See the developer console for details.');
@@ -2474,6 +2671,18 @@ class HabitRadarPlugin extends Plugin {
     if (view instanceof HabitDashboardView) await view._render();
   }
 
+  async _openProgress() {
+    await this.metadataReady;
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(VIEW_TYPE_PROGRESS)[0];
+    if (!leaf) {
+      leaf = workspace.getLeaf(true);
+      await leaf.setViewState({ type: VIEW_TYPE_PROGRESS, active: true });
+    }
+    workspace.revealLeaf(leaf);
+    if (leaf.view instanceof HabitProgressView) await leaf.view._render();
+  }
+
   // Re-render every open dashboard (e.g. after a headless widget check-in).
   _refreshDashboards() {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DASHBOARD)) {
@@ -2483,6 +2692,12 @@ class HabitRadarPlugin extends Plugin {
           new Notice('Habit Radar: could not refresh the dashboard.');
         });
       }
+    }
+  }
+
+  _refreshProgressViews() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_PROGRESS)) {
+      if (leaf.view instanceof HabitProgressView) leaf.view.refresh();
     }
   }
 
@@ -2539,7 +2754,7 @@ class HabitRadarPlugin extends Plugin {
       if (!ok) {
         new Notice(`Habit Radar: could not update cross-habit chain links in ${file.basename}.`);
       } else if (changed) {
-        this.settingsTab?.refreshSubHabitTimeline();
+        this._activeSubHabitEditor?.refreshTimeline();
       }
     }
   }
@@ -2615,7 +2830,7 @@ class HabitRadarPlugin extends Plugin {
       }
       if (finished) await this._recordDailyCompletion(h.file.path, h.todayKey);
       await this.saveHabitBackup(h.file.path, habitBackupPayload(h, liveState));
-      await this._recordAchievementEvidence(h, reward);
+      await this._recordAchievementEvidence(h, liveState, reward);
       await this._evaluateAchievements();
 
       this._refreshDashboards();
@@ -2644,10 +2859,12 @@ class HabitRadarPlugin extends Plugin {
       const tb = this.app.metadataCache.getFileCache(b)?.frontmatter?.title || b.basename;
       return ta.localeCompare(tb);
     });
-    new AllHabitsEditorModal(this.app, this, files, () => {
+    const modal = new AllHabitsEditorModal(this.app, this, files, () => {
       this._refreshDashboards();
-      this.settingsTab?.refreshSubHabitTimeline();
-    }).open();
+      modal.refreshTimeline();
+    });
+    this._activeSubHabitEditor = modal;
+    modal.open();
   }
 
   // Writes edited sub-habits back to frontmatter, remapping today's ticks by
@@ -3050,16 +3267,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.createEl('h2', { text: 'Habit Radar Settings' });
-    const achievementProgress = containerEl.createDiv();
-    achievementProgress.createEl('p', { text: 'Loading achievement progress…' });
-    this._buildAchievementSettings(achievementProgress).catch(error => {
-      console.error('[HabitRadar] unable to load achievement progress:', error);
-      if (achievementProgress.isConnected) {
-        achievementProgress.empty();
-        achievementProgress.createEl('p', { text: 'Achievement progress could not be loaded.' });
-      }
-      new Notice('Habit Radar: achievement progress could not be loaded. See the developer console.');
-    });
+    containerEl.createEl('h3', { text: 'Habit system' });
 
     new Setting(containerEl)
       .setName('Habit folder')
@@ -3070,8 +3278,9 @@ class HabitRadarSettingTab extends PluginSettingTab {
         .onChange(async value => {
           this.plugin.settings.habitFolder = value.trim().replace(/^\/+|\/+$/g, '');
           await this.plugin.saveSettings();
-          this.refreshSubHabitTimeline();
           this.plugin._refreshDashboards();
+          this.plugin._refreshProgressViews();
+          this.plugin._activeSubHabitEditor?.refreshTimeline();
         }));
 
     new Setting(containerEl)
@@ -3106,23 +3315,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
           this.plugin._refreshDashboards();
         }));
 
-    new Setting(containerEl)
-      .setName('Timezone offset')
-      .setDesc('UTC offset in hours (for example, -5 or 5.5). Leave blank to use device time.')
-      .addText(text => text
-        .setPlaceholder('Use device time')
-        .setValue(this.plugin.settings.tzOffset)
-        .onChange(async value => {
-          const offset = parseTimezoneOffset(value);
-          if (Number.isNaN(offset)) {
-            new Notice('Habit Radar: timezone offset must be between -12 and 14 hours.');
-            return;
-          }
-          this.plugin.settings.tzOffset = value.trim();
-          await this.plugin.saveSettings();
-          this.plugin._refreshDashboards();
-        }));
-
+    containerEl.createEl('h3', { text: 'Water system' });
     new Setting(containerEl)
       .setName('Enable water bonus')
       .setDesc('Use water logged in the daily note to increase XP.')
@@ -3175,32 +3368,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
     this.addNumberSetting(containerEl, 'Water scale (ml)', 'Water amount that provides a 1× XP multiplier increase.', 'waterScale', 1);
     this.addNumberSetting(containerEl, 'Maximum water multiplier', 'Maximum XP multiplier from water.', 'waterCapMult', 1);
 
-    new Setting(containerEl)
-      .setName('Flex Mode start')
-      .setDesc('First date of the planned Flex Mode period (YYYY-MM-DD).')
-      .addText(text => {
-        text.inputEl.type = 'date';
-        text.setValue(this.plugin.settings.flexStart);
-        text.onChange(async value => {
-          this.plugin.settings.flexStart = value;
-          await this.plugin.saveSettings();
-          this.plugin._refreshDashboards();
-        });
-      });
-
-    new Setting(containerEl)
-      .setName('Flex Mode end')
-      .setDesc('Last date of the planned Flex Mode period (YYYY-MM-DD).')
-      .addText(text => {
-        text.inputEl.type = 'date';
-        text.setValue(this.plugin.settings.flexEnd);
-        text.onChange(async value => {
-          this.plugin.settings.flexEnd = value;
-          await this.plugin.saveSettings();
-          this.plugin._refreshDashboards();
-        });
-      });
-
+    containerEl.createEl('h3', { text: 'Automation system' });
     new Setting(containerEl)
       .setName('Daily Python script')
       .setDesc('Optional .py file to run once per day when the vault is open. Use a vault-relative or absolute path; desktop only.')
@@ -3234,33 +3402,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
           new Notice('Habit Radar: could not run the Python script. See the developer console.');
         })));
 
-    new Setting(containerEl)
-      .setName('Show sub-habits as a weekly timeline')
-      .setDesc('Show each sub-habit on its planned days and time.')
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.showSubHabitTimeline)
-        .onChange(async value => {
-          this.plugin.settings.showSubHabitTimeline = value;
-          await this.plugin.saveSettings();
-          this.display();
-        }));
-    if (this.plugin.settings.showSubHabitTimeline) {
-      const timelineActions = containerEl.createEl('div', { cls: 'hr-subhabit-timeline-actions' });
-      const editSubHabits = timelineActions.createEl('button', { text: 'Edit sub-habits…' });
-      editSubHabits.setAttribute('type', 'button');
-      editSubHabits.onclick = () => this.plugin._editSubHabits();
-      const timelineContainer = containerEl.createEl('div', { cls: 'hr-subhabit-timeline-container' });
-      this.timelineContainer = timelineContainer;
-      this.renderSubHabitTimeline(timelineContainer).catch(error => {
-        console.error('[HabitRadar] unable to load sub-habit timeline:', error);
-        timelineContainer.empty();
-        timelineContainer.createEl('p', { text: 'Could not load the sub-habit schedule. Check the console for details.' });
-        new Notice('Habit Radar: could not load sub-habit timeline.');
-      });
-    } else {
-      this.timelineContainer = null;
-    }
-
+    containerEl.createEl('h3', { text: 'Sub-habit system' });
     new Setting(containerEl)
       .setName('Non-negotiable sub-habits')
       .setDesc('Select up to three sub-habits. If any scheduled selection is incomplete one hour after cooldown starts, all monthly XP earned that day is removed.');
@@ -3310,6 +3452,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
         this.plugin.settings.nonNegotiables = [...selected];
         await this.plugin.saveSettings();
         this.plugin._refreshDashboards();
+        this.plugin._refreshProgressViews();
       };
     }
   }
@@ -3468,74 +3611,6 @@ class HabitRadarSettingTab extends PluginSettingTab {
     }
   }
 
-  refreshSubHabitTimeline() {
-    const container = this.timelineContainer;
-    if (!container) return;
-    clearTimeout(this._timelineRefreshTimer);
-    this._timelineRefreshTimer = window.setTimeout(() => {
-      if (this.timelineContainer !== container) return;
-      this.renderSubHabitTimeline(container).catch(error => {
-        console.error('[HabitRadar] unable to refresh sub-habit timeline:', error);
-        new Notice('Habit Radar: could not refresh sub-habit timeline.');
-      });
-    }, 250);
-  }
-
-  async _buildAchievementSettings(container) {
-    const evidence = this.plugin.runState.achievementEvidence;
-    const vaultProgress = this.plugin.achievements
-      ? await this.plugin.achievements.readVault() : null;
-    const snapshot = this.plugin.achievements
-      ? await this.plugin.buildAchievementSnapshot() : null;
-    if (!container.isConnected) return;
-
-    container.empty();
-    container.createEl('h3', { text: 'Achievement progress' });
-    if (snapshot) {
-      new Setting(container)
-        .setName('Lifetime level')
-        .setDesc(`Level ${snapshot.level} · next milestones: 10, 25, 50, 100.`);
-      new Setting(container)
-        .setName('Habit streaks')
-        .setDesc(`Best current streak ${snapshot.maxStreak} days · full-house streak ${snapshot.fullHouseStreak}/30 days.`);
-    }
-    new Setting(container)
-      .setName('Hydrated')
-      .setDesc(`${evidence.waterBonusDates.length}/30 unique days with a positive water XP bonus. Dates are recorded after successful check-ins and synced with plugin data.`);
-
-    (this.plugin.settings.nonNegotiables || []).forEach((reference, index) => {
-      const split = reference.lastIndexOf('::');
-      const path = split < 0 ? reference : reference.slice(0, split);
-      const normalized = snapshot?.nonNegotiables[index]?.streak ?? 0;
-      new Setting(container)
-        .setName(`Non-negotiable: ${path.split('/').pop()}`)
-        .setDesc(`${normalized} consecutive scheduled days verified. Progress starts when tracking begins; past sub-habit history cannot be reconstructed.`);
-    });
-
-    if (vaultProgress) {
-      new Setting(container).setName('Daily-note streak')
-        .setDesc(`${vaultProgress.dailyNoteStreak}/30 consecutive days.`);
-      new Setting(container).setName('Internal links')
-        .setDesc(`${vaultProgress.links}/100 links.`);
-      new Setting(container).setName('Vault words')
-        .setDesc(`${vaultProgress.words.toLocaleString()} / 250,000 words.`);
-      new Setting(container).setName('Habit reflections')
-        .setDesc(`${vaultProgress.reflectionNotes} verified reflection notes (Scribe: 1, Loremaster: 50).`);
-    }
-
-    container.createEl('h4', { text: 'Needs an integration or additional data' });
-    [
-      ['Phoenix', 'Habit Radar has no streak-restoration or grace-restore action to report.'],
-      ['Total Recall', 'Choose a spaced-repetition plugin before backlog-cleared events can be connected.'],
-    ].forEach(([name, description]) => {
-      new Setting(container).setName(name).setDesc(description);
-    });
-    container.createEl('p', {
-      text: 'Reflection achievements count Markdown notes with habitReflection: true and a habit: [[Habit note]] property. Older notes without these properties are not counted.',
-      cls: 'setting-item-description',
-    });
-  }
-
   addNumberSetting(containerEl, name, description, key, minimum) {
     new Setting(containerEl)
       .setName(name)
@@ -3571,7 +3646,7 @@ const SOUND = true;
 //     waterBonusDays, streakRestored, srBacklogCleared,
 //     habits:[{name,streak}], nonNegotiables:[{streak}] }
 const REGISTRY = [
-  { id:'first-light', label:'First Light', desc:'Your first check-in', rarity:'common', branch:'root', tier:0, requires:[], check:s=>s.totalChecks>=1 },
+  { id:'first-light', label:'First Light', desc:'Your first check-in', rarity:'common', branch:'root', tier:0, requires:[], check:s=>s.totalChecks>=1||s.hasHistoricalCompletion===true },
   { id:'kindling', label:'Kindling', desc:'7-day streak on any habit', rarity:'common', branch:'con', tier:1, requires:['first-light'], check:s=>s.maxStreak>=7 },
   { id:'on-fire', label:'On Fire', desc:'30-day streak on any habit', rarity:'rare', branch:'con', tier:2, requires:['kindling'], check:s=>s.maxStreak>=30 },
   { id:'relentless', label:'Relentless', desc:'100-day streak on any habit', rarity:'epic', branch:'con', tier:3, requires:['on-fire'], check:s=>s.maxStreak>=100 },
@@ -3783,7 +3858,9 @@ class Achievements {
     md.forEach((file,index)=>{
       const metadata=cache.getFileCache(file);
       if(metadata?.links)links+=metadata.links.length;
-      words+=contents[index].match(/\S+/g)?.length||0;
+      const frontmatterEnd=metadata?.frontmatterPosition?.end?.offset;
+      const body=Number.isInteger(frontmatterEnd)?contents[index].slice(frontmatterEnd):contents[index];
+      words+=body.match(/\S+/g)?.length||0;
       const frontmatter=metadata?.frontmatter;
       const habitReference=frontmatter?.habit;
       const references=Array.isArray(habitReference) ? habitReference : [habitReference];

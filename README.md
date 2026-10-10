@@ -5,10 +5,10 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 ## Features
 
 - Daily dashboard in the left sidebar with cooldown-aware check-ins and a cooldown banner shown only while cooldown is active.
-- Statistics page with current-month completion rankings, per-habit progress, and monthly level comparisons.
+- Separate Statistics and Achievement Progress page, opened with a command, with current-month habit rankings and monthly level comparisons.
 - Achievement graph with unlock tracking and achievement notifications.
 - Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
-- Sub-habits, including cross-habit chain prerequisites, an optional weekly timeline in settings, and actions that open a URL, note, or Obsidian command.
+- Sub-habits, including cross-habit chain prerequisites, a weekly timeline in the sub-habit editor, and actions that open a URL, note, or Obsidian command.
 - Weekday, weekend, or everyday sub-habit schedules; sub-habit settings autosave as you edit.
 - Per-habit and overall streaks and completion history.
 - Monthly XP and levels, with lifetime XP tracked separately.
@@ -32,10 +32,10 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 
 1. Create a folder of habit Markdown notes, or choose an existing one.
 2. Set that folder in **Settings → Habit Radar Settings → Habit folder**.
-3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Select **Statistics** to review habit performance and monthly levels; historical level comparisons are recorded from the first month the plugin observes.
-4. Optionally configure water tracking, cooldown times, timezone, Flex Mode, and non-negotiable sub-habits in plugin settings.
+3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Run **Open Statistics and Achievement Progress** from the command palette to view habit performance, monthly levels, and achievement progress.
+4. Optionally configure water tracking, cooldown times, and non-negotiable sub-habits in plugin settings. Habit Radar uses the device's local timezone. Toggle Flex Mode from the **Toggle Flex Mode** command.
 
-The settings tab can display a weekly **Sub-habit timeline**, placing each sub-habit on its parent habit's scheduled weekdays and configured time. Click an entry to open its habit note, or use **Edit sub-habits…** to update the schedule; changes autosave. Each sub-habit can be scheduled every day, weekdays, or weekends. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit; linked chain entries appear after their prerequisite in the timeline.
+Settings group options by system: habits, water, automation, and sub-habits. The **Edit sub-habits (all habits)** command opens the editor with a weekly timeline, placing each sub-habit on its parent habit's scheduled weekdays and configured time. Click an entry to open its habit note, then edit schedules in the sections below; changes autosave. Each sub-habit can be scheduled every day, weekdays, or weekends. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit; linked chain entries appear after their prerequisite in the timeline.
 
 On desktop, **Daily Python script** can be set to a vault-relative or absolute `.py` path. The configured file runs once per day when the vault is open; **Run now** tests it immediately. Set **Python executable** if your interpreter is not available as `python3`.
 
@@ -68,6 +68,8 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 ## Commands
 
 - **Open Habit Dashboard** — open today's habit dashboard.
+- **Open Statistics and Achievement Progress** — open the separate statistics and achievement progress page.
+- **Toggle Flex Mode** — enable or disable Flex Mode, which allows timed habits outside their normal time window.
 - **Edit sub-habits (all habits)** — add, remove, reorder, or configure sub-habits across habit notes.
 - **Add water** — add the configured water amount to today's daily note.
 - **Open achievement graph** — view the achievement tree.
@@ -81,7 +83,7 @@ XP water bonuses scale with the logged amount relative to **Water scale**, and a
 
 ## Achievement progress
 
-Achievement unlocks and evidence are stored in Habit Radar's plugin data so Obsidian Sync can carry them across devices. Water-bonus dates and selected non-negotiable completion dates begin tracking after this version is installed; earlier per-sub-habit history cannot be reconstructed.
+Achievement unlocks and evidence are stored in Habit Radar's plugin data so Obsidian Sync can carry them across devices. Exact verified check-in counts and water-bonus dates begin tracking after this version is installed. Existing lifetime `totalChecks` values may have been inferred from completed days, so they are not used as exact check-in counts; a historical completed habit can still prove the First Light achievement without guessing its number of check-ins. Per-sub-habit history before tracking began cannot be reconstructed.
 
 Habit reflection notes count when their frontmatter explicitly identifies them and links to a habit:
 
@@ -92,7 +94,7 @@ habit: "[[habits/Read]]"
 ---
 ```
 
-The settings page shows progress for measurable achievements. Phoenix requires a streak-restoration feature, and Total Recall requires an integration with a spaced-repetition plugin; both are listed there until those event sources are available.
+The Statistics and Achievement Progress page shows progress for measurable achievements; vault word totals count note bodies, excluding YAML frontmatter. Phoenix requires a real streak-restoration feature, and Total Recall requires an integration with a spaced-repetition plugin. Adapter plugins may report confirmed events through Obsidian workspace events: trigger `habit-radar:streak-restored` with a stable event ID only after restoring a streak; trigger `habit-radar:srs-backlog-cleared` with `(previousCount, remainingCount, eventId)` when a nonempty review backlog reaches zero. Habit Radar validates the SRS transition, deduplicates each achievement signal, persists it, and reevaluates achievements. These hooks do not implement streak restoration or an SRS adapter themselves.
 
 ## Protocol URL
 

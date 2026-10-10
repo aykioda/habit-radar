@@ -53,31 +53,17 @@ body {
   box-sizing: border-box;
 }
 
-.hr-page-nav {
-  display: flex;
-  gap: 6px;
-  margin: 0 0 12px;
-  padding: 3px;
-  border: 1px solid var(--hr-border);
-  border-radius: 9px;
-  background: var(--hr-surface);
+.habit-progress-view {
+  height: 100%;
+  overflow-y: auto;
 }
 
-.hr-page-nav button {
-  flex: 1;
-  border: 0;
-  border-radius: 6px;
-  padding: 7px 10px;
-  background: transparent;
-  color: var(--hr-text-muted);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.hr-page-nav button.is-active {
-  background: var(--hr-track-hover);
-  color: var(--hr-accent);
+.habit-progress-scroll {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 14px 16px 36px;
+  box-sizing: border-box;
 }
 
 .hr-stats-summary {
@@ -1059,6 +1045,17 @@ body {
   text-align: left;
 }
 
+.habit-flex-mode-banner {
+  margin: 0 0 9px;
+  padding: 8px 12px;
+  border: 1px solid var(--hr-accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--hr-accent) 12%, var(--background-primary));
+  color: var(--hr-accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 /* ── Misc buttons ───────────────────────────────────────────── */
 .hr-icon-btn {
   background: none;
@@ -1277,7 +1274,7 @@ body {
 }
 .hsb-nn-fill-warn { background: var(--hr-danger); }
 
-/* ── Sub-habit weekly timeline (settings) ───────────────────── */
+/* ── Sub-habit weekly timeline (editor) ──────────────────────── */
 .hr-subhabit-timeline-actions {
   margin: 0 0 8px;
 }
