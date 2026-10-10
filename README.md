@@ -19,7 +19,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 
 ## Installation
 
-For a manual installation, copy `main.js`, `achievements.js`, `styles.css`, and `manifest.json` into:
+For a manual installation, copy `main.js`, `styles.css`, and `manifest.json` into the plugin folder. Achievement support is bundled into `main.js`, so no separate JavaScript file is required.
 
 ```text
 <your-vault>/.obsidian/plugins/habit-radar/
