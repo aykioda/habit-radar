@@ -63,6 +63,8 @@ subHabits:
 
 When a habit note is loaded, older parallel-array sub-habit fields are automatically consolidated into the structured `subHabits` format above. Existing sub-habit IDs, completion progress, actions, and chain prerequisites are preserved.
 
+Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, and expired daily slot markers are omitted. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
+
 ## Commands
 
 - **Open Habit Dashboard** — open today's habit dashboard.

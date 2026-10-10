@@ -52,8 +52,8 @@ const DEFAULT_SETTINGS = {
   pythonExecutable: 'python3',
 };
 
-/* ── Required frontmatter fields auto-added on load ─────────── */
-// Missing keys are initialised in the live frontmatter.
+/* ── Required frontmatter defaults ──────────────────────────── */
+// Compactable defaults are supplied in memory instead of written to the note.
 const REQUIRED_FM = {
   title:              null,   // filled from file.basename if missing
   icon:               '❓',
@@ -62,6 +62,18 @@ const REQUIRED_FM = {
   xp:                 0,
   slotsDoneToday:     [],
   // Streak counters are updated incrementally.
+  streakCurrent:      0,
+  streakBest:         0,
+  lastCompletedDate:  null,
+  totalCompletions:   0,
+  totalChecks:        0,
+};
+const COMPACTABLE_FM_DEFAULTS = {
+  icon:               '❓',
+  target:             [0,1,2,3,4,5,6],
+  level:              1,
+  xp:                 0,
+  slotsDoneToday:     [],
   streakCurrent:      0,
   streakBest:         0,
   lastCompletedDate:  null,
@@ -734,6 +746,7 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
   // Use live frontmatter to avoid overwriting newer synced data from cache.
   let appliedMissing = null;
   let removedAny     = false;
+  const compactedKeys = new Set();
   const backup = backups?.[file.path] ?? null;
 
   const ok = await safeProcessFrontMatter(app, file, f => {
@@ -767,7 +780,11 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
             : key === 'totalChecks' && Number.isFinite(legacyChecks) ? legacyChecks : def);
       }
     }
-    if (Object.keys(missing).length) { Object.assign(f, missing); appliedMissing = missing; }
+    if (Object.keys(missing).length) appliedMissing = missing;
+    const missingToPersist = Object.fromEntries(Object.entries(missing).filter(([key, value]) =>
+      !(key in COMPACTABLE_FM_DEFAULTS)
+      || JSON.stringify(value) !== JSON.stringify(COMPACTABLE_FM_DEFAULTS[key])));
+    if (Object.keys(missingToPersist).length) Object.assign(f, missingToPersist);
 
     if (!f.bitmapEpoch && backup?.bitmapEpoch) { f.bitmapEpoch = backup.bitmapEpoch; appliedMissing = { ...appliedMissing, bitmapEpoch: backup.bitmapEpoch }; }
     if (!f.completionBitmap && backup?.completionBitmap) { f.completionBitmap = backup.completionBitmap; appliedMissing = { ...appliedMissing, completionBitmap: backup.completionBitmap }; }
@@ -784,9 +801,31 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
         { month: f.monthlyPeriod, level: Number(f.monthlyLevel), xp: Number(f.monthlyXp) },
       ]);
     }
-    if (JSON.stringify(monthlyHistory) !== JSON.stringify(f.monthlyHistory)) {
+    if (monthlyHistory.length && JSON.stringify(monthlyHistory) !== JSON.stringify(f.monthlyHistory)) {
       f.monthlyHistory = monthlyHistory;
       appliedMissing = { ...appliedMissing, monthlyHistory };
+    } else if (!monthlyHistory.length && 'monthlyHistory' in f) {
+      delete f.monthlyHistory;
+      compactedKeys.add('monthlyHistory');
+      removedAny = true;
+    }
+
+    for (const [key, defaultValue] of Object.entries(COMPACTABLE_FM_DEFAULTS)) {
+      if (key in f && JSON.stringify(f[key]) === JSON.stringify(defaultValue)) {
+        delete f[key];
+        compactedKeys.add(key);
+        removedAny = true;
+      }
+    }
+    const todayKey = hrNow().format(DATE_FMT);
+    if (typeof f.timesTodayDate === 'string'
+      && /^\d{4}-\d{2}-\d{2}$/.test(f.timesTodayDate)
+      && f.timesTodayDate < todayKey) {
+      delete f.slotsDoneToday;
+      delete f.timesTodayDate;
+      compactedKeys.add('slotsDoneToday');
+      compactedKeys.add('timesTodayDate');
+      removedAny = true;
     }
 
     const legacyFields = ['plannedTime', 'subAction', 'slotIds', 'subDependsOn', 'subHabitDays'];
@@ -835,7 +874,11 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
   });
 
   if (ok && appliedMissing) Object.assign(fm, appliedMissing);
-  if (ok && removedAny) { delete fm.complete_instances; for (const key of RETIRED_FM_KEYS) delete fm[key]; }
+  if (ok && removedAny) {
+    delete fm.complete_instances;
+    for (const key of RETIRED_FM_KEYS) delete fm[key];
+    for (const key of compactedKeys) delete fm[key];
+  }
 }
 
 async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_FMT)) {
