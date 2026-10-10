@@ -1,7 +1,6 @@
 'use strict';
 
 const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, Modal, FuzzySuggestModal, TFile, moment } = require('obsidian');
-const { Achievements } = require('./achievements');
 
 // Optional timezone override in minutes; null uses device local time.
 let TZ_OFFSET_MIN = null;
@@ -2052,18 +2051,31 @@ class HabitRadarPlugin extends Plugin {
     this.metadataReady = new Promise(resolve => this.app.workspace.onLayoutReady(resolve));
     await this.loadSettings();
 
-    this.achievements = new Achievements(this);
-    await this.achievements.load();
-    // first run only: mark already-satisfied achievements as unlocked WITHOUT the toast avalanche
-    this.app.workspace.onLayoutReady(() => {
-      if (this.achievements.isUnlocked('first-light')) return;
-      this.buildAchievementSnapshot().then(snapshot => {
-        if (snapshot.totalChecks > 0) return this.achievements.backfill(snapshot);
-      }).catch(error => {
-        console.error('[HabitRadar] achievement backfill failed:', error);
-        new Notice('Habit Radar: could not initialize achievement progress. See the developer console for details.');
+    try {
+      const { Achievements } = require('./achievements');
+      this.achievements = new Achievements(this);
+      await this.achievements.load();
+      // first run only: mark already-satisfied achievements as unlocked WITHOUT the toast avalanche
+      this.app.workspace.onLayoutReady(() => {
+        const achievements = this.achievements;
+        if (!achievements || achievements.isUnlocked('first-light')) return;
+        this.buildAchievementSnapshot().then(snapshot => {
+          if (snapshot.totalChecks > 0) return achievements.backfill(snapshot);
+        }).catch(error => {
+          console.error('[HabitRadar] achievement backfill failed:', error);
+          new Notice('Habit Radar: could not initialize achievement progress. See the developer console for details.');
+        });
       });
-    });
+    } catch (error) {
+      console.error('[HabitRadar] achievement module failed to load:', error);
+      try {
+        this.achievements?.unload();
+      } catch (cleanupError) {
+        console.error('[HabitRadar] achievement cleanup failed:', cleanupError);
+      }
+      this.achievements = null;
+      new Notice('Habit Radar: achievements could not load; the dashboard is still available. See the developer console for details.');
+    }
 
     this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
     this.app.workspace.onLayoutReady(() => this._refreshDashboards());
@@ -2132,7 +2144,7 @@ class HabitRadarPlugin extends Plugin {
   }
 
   onunload() {
-    this.achievements.unload();
+    this.achievements?.unload();
     clearTimeout(this.settingsTab?._timelineRefreshTimer);
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
   }
@@ -2315,6 +2327,7 @@ class HabitRadarPlugin extends Plugin {
   }
 
   async _evaluateAchievements() {
+    if (!this.achievements) return;
     try {
       const snapshot = await this.buildAchievementSnapshot();
       await this.achievements.evaluate(snapshot);

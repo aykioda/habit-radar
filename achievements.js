@@ -167,7 +167,7 @@ class Achievements {
     if(this.audio){try{this.audio.close();}catch(error){console.error('[HabitRadar] unable to close achievement audio context:',error);}}
   }
 
-  storePath(){ return this.plugin.manifest.dir+'/achievements.json'; }
+  storePath(){ return `${this.plugin.manifest.dir || this.plugin.manifest.id}/achievements.json`; }
   async readStore(){
     const path=this.storePath(), adapter=this.app.vault.adapter;
     if(!(await adapter.exists(path))){this.unlocked={};return;}
