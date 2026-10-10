@@ -6,6 +6,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 
 - Daily dashboard in the left sidebar with cooldown-aware check-ins and a cooldown banner shown only while cooldown is active.
 - Statistics page with current-month completion rankings, per-habit progress, and monthly level comparisons.
+- Achievement graph with unlock tracking and achievement notifications.
 - Sub-habits, including cross-habit chain prerequisites, an optional weekly timeline in settings, and actions that open a URL, note, or Obsidian command.
 - Weekday, weekend, or everyday sub-habit schedules; sub-habit settings autosave as you edit.
 - Per-habit and overall streaks and completion history.
@@ -18,7 +19,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 
 ## Installation
 
-For a manual installation, copy `main.js`, `styles.css`, and `manifest.json` into:
+For a manual installation, copy `main.js`, `achievements.js`, `styles.css`, and `manifest.json` into:
 
 ```text
 <your-vault>/.obsidian/plugins/habit-radar/
@@ -66,6 +67,8 @@ When a habit note is loaded, older parallel-array sub-habit fields are automatic
 - **Open Habit Dashboard** — open today's habit dashboard.
 - **Edit sub-habits (all habits)** — add, remove, reorder, or configure sub-habits across habit notes.
 - **Add water** — add the configured water amount to today's daily note.
+- **Open achievement graph** — view the achievement tree.
+- **Re-check achievements now** — re-evaluate achievement progress.
 
 ## Water tracking
 

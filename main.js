@@ -1,6 +1,7 @@
 'use strict';
 
 const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, Modal, FuzzySuggestModal, TFile, moment } = require('obsidian');
+const { Achievements } = require('./achievements');
 
 // Optional timezone override in minutes; null uses device local time.
 let TZ_OFFSET_MIN = null;
@@ -66,6 +67,7 @@ const REQUIRED_FM = {
   streakBest:         0,
   lastCompletedDate:  null,
   totalCompletions:   0,
+  totalChecks:        0,
 };
 // Bitmap fields need a date-dependent default and are handled in ensureHabitFormat.
 
@@ -185,11 +187,13 @@ function countMissedDays(activeDays, lastCompletedDate, todayKey) {
 function hexToBytes(hex, minLength = 0) {
   const pairs = Math.floor((hex?.length || 0) / 2);
   const bytes = new Uint8Array(Math.max(minLength, pairs));
-  for (let i = 0; i < pairs; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16) || 0;
+  for (let i = 0; i < pairs; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0;
   return bytes;
 }
 function bytesToHex(bytes) {
-  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+  let hex = '';
+  bytes.forEach(byte => { hex += Number(byte).toString(16).padStart(2, '0'); });
+  return hex;
 }
 
 function createSlotId() {
@@ -368,8 +372,8 @@ function isChainUnlocked(h, slotIdx, doneSlotsSet, globalDoneKeys = null) {
     if (!doneSlotsSet.has(key)) return false;
   }
   const dependency = h.slots[slotIdx]?.dependsOn;
-  if (dependency && (!globalDoneKeys || !globalDoneKeys.has(dependency))) return false;
-  return true;
+  if (!dependency) return true;
+  return globalDoneKeys?.has(dependency) ?? false;
 }
 
 function chainMultiplier(slot, slotIdx) {
@@ -409,7 +413,7 @@ function slotInteractability(slot, h, settings) {
 function slotRecords(fm) {
   const source = Array.isArray(fm.subHabits) ? fm.subHabits : [];
   const hasCompactStrings = fm.plannedTime == null && source.some(item =>
-    typeof item === 'string' && (/@/.test(item) || /\[(weekdays|weekends)\]\s*$/i.test(item)));
+    typeof item === 'string' && (/@/.test(item) || /\[(weekdays|weekends)]\s*$/i.test(item)));
   const hasLegacyMetadata = Array.isArray(fm.slotIds) || Array.isArray(fm.subAction)
     || Array.isArray(fm.subDependsOn) || Array.isArray(fm.subHabitDays);
   if (source.some(item => item && typeof item === 'object' && !Array.isArray(item))
@@ -417,8 +421,8 @@ function slotRecords(fm) {
     || (fm.plannedTime == null && !hasLegacyMetadata && source.length)) {
     return source.map((sourceItem, index) => {
       if (typeof sourceItem === 'string') {
-        const mode = sourceItem.match(/\s+\[(weekdays|weekends)\]\s*$/i)?.[1]?.toLowerCase() || 'all';
-        const withoutMode = sourceItem.replace(/\s+\[(weekdays|weekends)\]\s*$/i, '');
+        const mode = sourceItem.match(/\s+\[(weekdays|weekends)]\s*$/i)?.[1]?.toLowerCase() || 'all';
+        const withoutMode = sourceItem.replace(/\s+\[(weekdays|weekends)]\s*$/i, '');
         const at = withoutMode.lastIndexOf('@');
         return {
           id: '', name: (at < 0 ? withoutMode : withoutMode.slice(0, at)).trim(),
@@ -559,7 +563,7 @@ function _shimCreateEl(el) {
     const child = document.createElement(tag);
     if (opts.cls)  child.className   = opts.cls;
     if (opts.text) child.textContent = opts.text;
-    if (opts.attr) Object.entries(opts.attr).forEach(([k,v]) => child.setAttribute(k,v));
+    if (opts.attr) Object.entries(opts.attr).forEach(([key, value]) => child.setAttribute(key, String(value)));
     _shimCreateEl(child);
     el.appendChild(child);
     return child;
@@ -702,8 +706,8 @@ const _frontmatterQueues = new Map();
 // Serialize same-file mutations so overlapping check-ins cannot overwrite
 // newer frontmatter, while retaining retries for transient iCloud locks.
 async function safeProcessFrontMatter(app, file, mutator, attempts = 3) {
-  const previous = _frontmatterQueues.get(file.path) ?? Promise.resolve();
-  const task = previous.catch(() => {}).then(async () => {
+  const previous = _frontmatterQueues.get(file.path);
+  const process = async () => {
     for (let i = 0; i < attempts; i++) {
       try {
         await app.fileManager.processFrontMatter(file, mutator);
@@ -717,7 +721,11 @@ async function safeProcessFrontMatter(app, file, mutator, attempts = 3) {
       }
     }
     return false;
-  });
+  };
+  const task = (async () => {
+    if (previous) await previous.catch(() => {});
+    return await process();
+  })();
   _frontmatterQueues.set(file.path, task);
   try { return await task; }
   finally { if (_frontmatterQueues.get(file.path) === task) _frontmatterQueues.delete(file.path); }
@@ -754,7 +762,10 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
       if (f[key] === undefined || f[key] === null) {
         // Prefer the data.json backup over a default so fields self-heal.
         const fromBackup = backup && backup[key] !== undefined && backup[key] !== null;
-        missing[key] = key === 'title' ? basename : (fromBackup ? backup[key] : def);
+        const legacyChecks = Number(f.totalCompletions);
+        missing[key] = key === 'title' ? basename
+          : (fromBackup ? backup[key]
+            : key === 'totalChecks' && Number.isFinite(legacyChecks) ? legacyChecks : def);
       }
     }
     if (Object.keys(missing).length) { Object.assign(f, missing); appliedMissing = missing; }
@@ -784,7 +795,7 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
     const records = slotRecords(f);
     const oldSlots = parseSlots(f, hrNow().format(DATE_FMT), true).slots;
     const usedIds = new Set();
-    const normalized = records.map((record, index) => {
+    const normalized = records.map(record => {
       let id = record.id || createSlotId();
       if (usedIds.has(id)) id = createSlotId();
       usedIds.add(id);
@@ -859,6 +870,8 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
   const lastCompletedDate = fm.lastCompletedDate ?? null;
   let totalCompletions = Number(fm.totalCompletions);
   if (!Number.isFinite(totalCompletions) || totalCompletions < 0) totalCompletions = 0;
+  let totalChecks = Number(fm.totalChecks);
+  if (!Number.isFinite(totalChecks) || totalChecks < 0) totalChecks = totalCompletions;
 
   // Monthly XP resets by period stamp; penalties never affect lifetime XP.
   const monthKey = moment(today, DATE_FMT).format('YYYY-MM');
@@ -894,7 +907,7 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
     instanceSet, instances,   // display-only, decoded from the bitmap
     bitmapHex, bitmapEpoch,
     streak: currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, today, streakSchedule),
-    streakCurrent, streakBest, lastCompletedDate, totalCompletions,
+    streakCurrent, streakBest, lastCompletedDate, totalCompletions, totalChecks,
     streakSchedule,
     missed: countMissedDays(streakSchedule, lastCompletedDate, today),
     level, xp, xpNeeded: xpForLevel(level),
@@ -941,6 +954,7 @@ function habitPersistPayload(h, liveState) {
     lastCompletedDate: liveState.lastCompletedDate,
     streakSchedule:    liveState.streakSchedule,
     totalCompletions:  liveState.totalCompletions,
+    totalChecks:       liveState.totalChecks,
     bitmapEpoch:       liveState.bitmapEpoch,
     completionBitmap:  liveState.bitmapHex,
   };
@@ -953,6 +967,7 @@ function habitBackupPayload(h, liveState) {
     lastCompletedDate: liveState.lastCompletedDate,
     streakSchedule:    liveState.streakSchedule,
     totalCompletions:  liveState.totalCompletions,
+    totalChecks:       liveState.totalChecks,
     level:             liveState.level,
     xp:                liveState.xp,
     monthlyXp:         liveState.monthlyXp,
@@ -983,6 +998,7 @@ function makeLiveState(h) {
     lastCompletedDate: h.lastCompletedDate,
     streakSchedule:    h.streakSchedule,
     totalCompletions:  h.totalCompletions,
+    totalChecks:       h.totalChecks,
     bitmapHex:         h.bitmapHex,
     bitmapEpoch:       h.bitmapEpoch,
   };
@@ -990,6 +1006,7 @@ function makeLiveState(h) {
 
 // Apply check-in rewards to lifetime and monthly XP.
 function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0) {
+  liveState.totalChecks = (liveState.totalChecks || 0) + 1;
   const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey, liveState.streakSchedule);
   const base = xpPerPress(streak, penalty);
   const chainBonus = base * (chainMultiplier - 1);
@@ -1272,7 +1289,10 @@ class HabitDashboardView extends ItemView {
       button.setAttribute('aria-current', (this._activePage || 'dashboard') === page ? 'page' : 'false');
       button.onclick = () => {
         this._activePage = page;
-        this._render();
+        this._render().catch(error => {
+          console.error('[HabitRadar] dashboard page render failed:', error);
+          new Notice('Habit Radar: could not display the selected page.');
+        });
       };
     });
   }
@@ -1680,6 +1700,7 @@ class HabitDashboardView extends ItemView {
       if (persisted) {
         if (reward.finished) await this.plugin._recordDailyCompletion(h.file.path, h.todayKey);
         await this.plugin.saveHabitBackup(h.file.path, habitBackupPayload(h, liveState));
+        await this.plugin._evaluateAchievements();
         this.plugin._refreshDashboards();
       } else {
         if (reward.finished) this.plugin._releaseDailyCompletion(h.file.path, h.todayKey);
@@ -2031,10 +2052,28 @@ class HabitRadarPlugin extends Plugin {
     this.metadataReady = new Promise(resolve => this.app.workspace.onLayoutReady(resolve));
     await this.loadSettings();
 
+    this.achievements = new Achievements(this);
+    await this.achievements.load();
+    // first run only: mark already-satisfied achievements as unlocked WITHOUT the toast avalanche
+    this.app.workspace.onLayoutReady(() => {
+      if (this.achievements.isUnlocked('first-light')) return;
+      this.buildAchievementSnapshot().then(snapshot => {
+        if (snapshot.totalChecks > 0) return this.achievements.backfill(snapshot);
+      }).catch(error => {
+        console.error('[HabitRadar] achievement backfill failed:', error);
+        new Notice('Habit Radar: could not initialize achievement progress. See the developer console for details.');
+      });
+    });
+
     this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
     this.app.workspace.onLayoutReady(() => this._refreshDashboards());
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
-      if (leaf?.view instanceof HabitDashboardView) leaf.view._render();
+      if (leaf?.view instanceof HabitDashboardView) {
+        leaf.view._render().catch(error => {
+          console.error('[HabitRadar] dashboard render failed:', error);
+          new Notice('Habit Radar: could not refresh the dashboard.');
+        });
+      }
     }));
     const isHabitPath = path => {
       const folder = this.settings.habitFolder.replace(/\/+$/, '');
@@ -2093,6 +2132,7 @@ class HabitRadarPlugin extends Plugin {
   }
 
   onunload() {
+    this.achievements.unload();
     clearTimeout(this.settingsTab?._timelineRefreshTimer);
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
   }
@@ -2116,9 +2156,13 @@ class HabitRadarPlugin extends Plugin {
     if (Number.isNaN(offset)) console.warn('[HabitRadar] Invalid timezone offset; using device local time.');
   }
   async _saveAll() {
-    const previous = this._dataWriteQueue ?? Promise.resolve();
-    this._dataWriteQueue = previous.catch(() => {}).then(() =>
-      this.saveData({ settings: this.settings, backups: this.habitBackups, runState: this.runState }));
+    const previous = this._dataWriteQueue;
+    const save = () => this.saveData({
+      settings: this.settings,
+      backups: this.habitBackups,
+      runState: this.runState,
+    });
+    this._dataWriteQueue = previous ? previous.catch(() => {}).then(save) : save();
     await this._dataWriteQueue;
   }
   async saveSettings() { this.applyTimezone(); await this._saveAll(); }
@@ -2226,6 +2270,60 @@ class HabitRadarPlugin extends Plugin {
     await this._saveAll();
   }
 
+  async buildAchievementSnapshot() {
+    await this.metadataReady;
+    const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
+    const overallStreak = calcOverallData(habits).streak;
+    const nonNegotiables = (this.settings.nonNegotiables || []).flatMap(entry => {
+      const separator = entry.lastIndexOf('::');
+      if (separator < 0) return [];
+      const habit = habits.find(item => item.file.path === entry.slice(0, separator));
+      if (!habit) return [];
+      // Slot-level history is not stored, so avoid substituting the parent streak.
+      return [{ streak: 0 }];
+    });
+
+    const today = hrNow();
+    const monthEnd = today.clone().endOf('month');
+    let perfectMonth = today.isSame(monthEnd, 'day');
+    let scheduledDays = 0;
+    if (perfectMonth) {
+      const monthStart = today.clone().startOf('month');
+      for (let day = monthStart; day.isSameOrBefore(today, 'day'); day.add(1, 'day')) {
+        for (const habit of habits) {
+          if (!habit.activeDays.includes(day.day())) continue;
+          scheduledDays++;
+          if (!habit.instanceSet.has(day.format(DATE_FMT))) perfectMonth = false;
+        }
+      }
+      perfectMonth = perfectMonth && scheduledDays > 0;
+    }
+
+    return {
+      level: calcOverallLevel(habits).level,
+      totalChecks: habits.reduce((total, habit) => total + habit.totalChecks, 0),
+      maxStreak: Math.max(0, ...habits.map(habit => habit.streak)),
+      maxNonNegStreak: Math.max(0, ...nonNegotiables.map(item => item.streak)),
+      fullHouseStreak: overallStreak,
+      perfectMonth,
+      waterBonusDays: 0,
+      streakRestored: false,
+      srBacklogCleared: false,
+      habits: habits.map(habit => ({ name: habit.label, streak: habit.streak })),
+      nonNegotiables,
+    };
+  }
+
+  async _evaluateAchievements() {
+    try {
+      const snapshot = await this.buildAchievementSnapshot();
+      await this.achievements.evaluate(snapshot);
+    } catch (error) {
+      console.error('[HabitRadar] achievement evaluation failed:', error);
+      new Notice('Habit Radar: could not evaluate achievements. See the developer console for details.');
+    }
+  }
+
   async _openDashboard() {
     await this.metadataReady;
     const { workspace } = this.app;
@@ -2242,7 +2340,12 @@ class HabitRadarPlugin extends Plugin {
   // Re-render every open dashboard (e.g. after a headless widget check-in).
   _refreshDashboards() {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DASHBOARD)) {
-      if (leaf.view instanceof HabitDashboardView && !leaf.view._animating) leaf.view._render();
+      if (leaf.view instanceof HabitDashboardView && !leaf.view._animating) {
+        leaf.view._render().catch(error => {
+          console.error('[HabitRadar] dashboard refresh failed:', error);
+          new Notice('Habit Radar: could not refresh the dashboard.');
+        });
+      }
     }
   }
 
@@ -2375,6 +2478,7 @@ class HabitRadarPlugin extends Plugin {
       }
       if (finished) await this._recordDailyCompletion(h.file.path, h.todayKey);
       await this.saveHabitBackup(h.file.path, habitBackupPayload(h, liveState));
+      await this._evaluateAchievements();
 
       this._refreshDashboards();
       const label = slot.name ? `${h.label} · ${slot.name}` : h.label;
