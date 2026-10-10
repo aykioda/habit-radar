@@ -1699,6 +1699,7 @@ class HabitDashboardView extends ItemView {
       if (persisted) {
         if (reward.finished) await this.plugin._recordDailyCompletion(h.file.path, h.todayKey);
         await this.plugin.saveHabitBackup(h.file.path, habitBackupPayload(h, liveState));
+        await this.plugin._recordAchievementEvidence(h, reward);
         await this.plugin._evaluateAchievements();
         this.plugin._refreshDashboards();
       } else {
@@ -2159,6 +2160,22 @@ class HabitRadarPlugin extends Plugin {
     )].slice(0, 3);
     this.habitBackups = raw.backups ?? {};
     this.runState = raw.srState ?? raw.runState ?? {};
+    if (!this.runState.achievementEvidence
+      || typeof this.runState.achievementEvidence !== 'object'
+      || Array.isArray(this.runState.achievementEvidence)) {
+      this.runState.achievementEvidence = { waterBonusDates: [], nonNegotiableDates: {} };
+    }
+    this.runState.achievementEvidence.waterBonusDates = this._normalizeAchievementDates(
+      this.runState.achievementEvidence.waterBonusDates,
+    );
+    if (!this.runState.achievementEvidence.nonNegotiableDates
+      || typeof this.runState.achievementEvidence.nonNegotiableDates !== 'object'
+      || Array.isArray(this.runState.achievementEvidence.nonNegotiableDates)) {
+      this.runState.achievementEvidence.nonNegotiableDates = {};
+    }
+    Object.entries(this.runState.achievementEvidence.nonNegotiableDates).forEach(([key, dates]) => {
+      this.runState.achievementEvidence.nonNegotiableDates[key] = this._normalizeAchievementDates(dates);
+    });
     this.applyTimezone();
   }
   applyTimezone() {
@@ -2281,17 +2298,82 @@ class HabitRadarPlugin extends Plugin {
     await this._saveAll();
   }
 
+  _normalizeAchievementDates(dates) {
+    if (!Array.isArray(dates)) return [];
+    return [...new Set(dates.filter(date => typeof date === 'string'
+      && moment(date, DATE_FMT, true).isValid()))].sort();
+  }
+
+  async _recordAchievementEvidence(habit, reward) {
+    const evidence = this.runState.achievementEvidence;
+    const previousWaterDates = [...evidence.waterBonusDates];
+    const previousNonNegotiableDates = { ...evidence.nonNegotiableDates };
+    const addDate = dates => this._normalizeAchievementDates([...dates, habit.todayKey]);
+    if (reward.waterBonus > 0) {
+      evidence.waterBonusDates = addDate(evidence.waterBonusDates);
+    }
+    habit.slots.forEach((slot, index) => {
+      if (!habit.slotsDoneToday.includes(slotKey(slot, index))) return;
+      const selected = (this.settings.nonNegotiables || []).some(reference => {
+        const split = reference.lastIndexOf('::');
+        return split >= 0 && reference.slice(0, split) === habit.file.path
+          && [slot.id, String(index)].includes(reference.slice(split + 2));
+      });
+      if (!selected) return;
+      const key = `${habit.file.path}::${slot.id}`;
+      evidence.nonNegotiableDates[key] = addDate(evidence.nonNegotiableDates[key] || []);
+    });
+    try {
+      await this._saveAll();
+    } catch (error) {
+      evidence.waterBonusDates = previousWaterDates;
+      evidence.nonNegotiableDates = previousNonNegotiableDates;
+      console.error('[HabitRadar] unable to sync achievement evidence:', error);
+      new Notice('Habit Radar: check-in saved, but achievement progress could not sync.');
+    }
+  }
+
+  _scheduledStreak(dates, scheduledDays, todayKey) {
+    const completed = new Set(dates);
+    const today = moment(todayKey, DATE_FMT, true);
+    let cursor = completed.has(todayKey) ? today.clone() : today.clone().subtract(1, 'day');
+    let streak = 0;
+    for (let checked = 0; checked < 400; checked++, cursor.subtract(1, 'day')) {
+      if (!scheduledDays.includes(cursor.day())) continue;
+      if (!completed.has(cursor.format(DATE_FMT))) break;
+      streak++;
+    }
+    return streak;
+  }
+
   async buildAchievementSnapshot() {
     await this.metadataReady;
     const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
     const overallStreak = calcOverallData(habits).streak;
     const nonNegotiables = (this.settings.nonNegotiables || []).flatMap(entry => {
       const separator = entry.lastIndexOf('::');
-      if (separator < 0) return [];
+      if (separator < 0) return [{ streak: 0 }];
       const habit = habits.find(item => item.file.path === entry.slice(0, separator));
-      if (!habit) return [];
-      // Slot-level history is not stored, so avoid substituting the parent streak.
-      return [{ streak: 0 }];
+      if (!habit) return [{ streak: 0 }];
+      const slotReference = entry.slice(separator + 2);
+      const slots = parseSlots(
+        this.app.metadataCache.getFileCache(habit.file)?.frontmatter ?? {},
+        habit.todayKey,
+        true,
+      ).slots;
+      const slotIndex = /^\d+$/.test(slotReference)
+        ? Number(slotReference)
+        : slots.findIndex(slot => slot.id === slotReference);
+      const slot = slots[slotIndex];
+      if (!slot) return [{ streak: 0 }];
+      const scheduledDays = habit.activeDays.filter(day => slot.days === 'all'
+        || (slot.days === 'weekdays' ? day !== 0 && day !== 6 : day === 0 || day === 6));
+      const dates = this.runState.achievementEvidence.nonNegotiableDates[
+        `${habit.file.path}::${slot.id}`
+      ] || [];
+      return [{
+        streak: this._scheduledStreak(dates, scheduledDays, habit.todayKey),
+      }];
     });
 
     const today = hrNow();
@@ -2317,7 +2399,7 @@ class HabitRadarPlugin extends Plugin {
       maxNonNegStreak: Math.max(0, ...nonNegotiables.map(item => item.streak)),
       fullHouseStreak: overallStreak,
       perfectMonth,
-      waterBonusDays: 0,
+      waterBonusDays: this.runState.achievementEvidence.waterBonusDates.length,
       streakRestored: false,
       srBacklogCleared: false,
       habits: habits.map(habit => ({ name: habit.label, streak: habit.streak })),
@@ -2490,6 +2572,7 @@ class HabitRadarPlugin extends Plugin {
       }
       if (finished) await this._recordDailyCompletion(h.file.path, h.todayKey);
       await this.saveHabitBackup(h.file.path, habitBackupPayload(h, liveState));
+      await this._recordAchievementEvidence(h, reward);
       await this._evaluateAchievements();
 
       this._refreshDashboards();
@@ -2924,6 +3007,16 @@ class HabitRadarSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.createEl('h2', { text: 'Habit Radar Settings' });
+    const achievementProgress = containerEl.createDiv();
+    achievementProgress.createEl('p', { text: 'Loading achievement progress…' });
+    this._buildAchievementSettings(achievementProgress).catch(error => {
+      console.error('[HabitRadar] unable to load achievement progress:', error);
+      if (achievementProgress.isConnected) {
+        achievementProgress.empty();
+        achievementProgress.createEl('p', { text: 'Achievement progress could not be loaded.' });
+      }
+      new Notice('Habit Radar: achievement progress could not be loaded. See the developer console.');
+    });
 
     new Setting(containerEl)
       .setName('Habit folder')
@@ -3345,6 +3438,61 @@ class HabitRadarSettingTab extends PluginSettingTab {
     }, 250);
   }
 
+  async _buildAchievementSettings(container) {
+    const evidence = this.plugin.runState.achievementEvidence;
+    const vaultProgress = this.plugin.achievements
+      ? await this.plugin.achievements.readVault() : null;
+    const snapshot = this.plugin.achievements
+      ? await this.plugin.buildAchievementSnapshot() : null;
+    if (!container.isConnected) return;
+
+    container.empty();
+    container.createEl('h3', { text: 'Achievement progress' });
+    if (snapshot) {
+      new Setting(container)
+        .setName('Lifetime level')
+        .setDesc(`Level ${snapshot.level} · next milestones: 10, 25, 50, 100.`);
+      new Setting(container)
+        .setName('Habit streaks')
+        .setDesc(`Best current streak ${snapshot.maxStreak} days · full-house streak ${snapshot.fullHouseStreak}/30 days.`);
+    }
+    new Setting(container)
+      .setName('Hydrated')
+      .setDesc(`${evidence.waterBonusDates.length}/30 unique days with a positive water XP bonus. Dates are recorded after successful check-ins and synced with plugin data.`);
+
+    (this.plugin.settings.nonNegotiables || []).forEach((reference, index) => {
+      const split = reference.lastIndexOf('::');
+      const path = split < 0 ? reference : reference.slice(0, split);
+      const normalized = snapshot?.nonNegotiables[index]?.streak ?? 0;
+      new Setting(container)
+        .setName(`Non-negotiable: ${path.split('/').pop()}`)
+        .setDesc(`${normalized} consecutive scheduled days verified. Progress starts when tracking begins; past sub-habit history cannot be reconstructed.`);
+    });
+
+    if (vaultProgress) {
+      new Setting(container).setName('Daily-note streak')
+        .setDesc(`${vaultProgress.dailyNoteStreak}/30 consecutive days.`);
+      new Setting(container).setName('Internal links')
+        .setDesc(`${vaultProgress.links}/100 links.`);
+      new Setting(container).setName('Vault words')
+        .setDesc(`${vaultProgress.words.toLocaleString()} / 250,000 words.`);
+      new Setting(container).setName('Habit reflections')
+        .setDesc(`${vaultProgress.reflectionNotes} verified reflection notes (Scribe: 1, Loremaster: 50).`);
+    }
+
+    container.createEl('h4', { text: 'Needs an integration or additional data' });
+    [
+      ['Phoenix', 'Habit Radar has no streak-restoration or grace-restore action to report.'],
+      ['Total Recall', 'Choose a spaced-repetition plugin before backlog-cleared events can be connected.'],
+    ].forEach(([name, description]) => {
+      new Setting(container).setName(name).setDesc(description);
+    });
+    container.createEl('p', {
+      text: 'Reflection achievements count Markdown notes with habitReflection: true and a habit: [[Habit note]] property. Older notes without these properties are not counted.',
+      cls: 'setting-item-description',
+    });
+  }
+
   addNumberSetting(containerEl, name, description, key, minimum) {
     new Setting(containerEl)
       .setName(name)
@@ -3522,10 +3670,15 @@ class Achievements {
     this.plugin.addCommand({id:'open-achievement-graph',name:'Open achievement graph',callback:()=>this.openGraph()});
     this.plugin.addCommand({id:'recheck-achievements',name:'Re-check achievements now',callback:async()=>{try{const s=this.plugin.buildAchievementSnapshot?await this.plugin.buildAchievementSnapshot():{};await this.evaluate(s);}catch(e){console.error('[HabitRadar] achievement recheck failed:',e);new Notice('Habit Radar: could not re-check achievements. See the developer console for details.');}}});
     ['create','modify','delete','rename'].forEach(event=>{
-      this.plugin.registerEvent(this.app.vault.on(event,()=>{this._vaultSnapshot=null;}));
+      this.plugin.registerEvent(this.app.vault.on(event,()=>{
+        this._vaultSnapshot=null;
+        clearTimeout(this._vaultEvalTimer);
+        this._vaultEvalTimer=window.setTimeout(()=>this.plugin._evaluateAchievements?.(),250);
+      }));
     });
   }
   unload(){
+    clearTimeout(this._vaultEvalTimer);
     this.app.workspace.detachLeavesOfType(VIEW_TYPE);
     if(this.styleEl)this.styleEl.remove();
     if(this.fx)this.fx.remove();
@@ -3533,20 +3686,35 @@ class Achievements {
     if(this.audio){try{this.audio.close();}catch(error){console.error('[HabitRadar] unable to close achievement audio context:',error);}}
   }
 
-  storePath(){ return `${this.plugin.manifest.dir || this.plugin.manifest.id}/achievements.json`; }
   async readStore(){
-    const path=this.storePath(), adapter=this.app.vault.adapter;
-    if(!(await adapter.exists(path))){this.unlocked={};return;}
-    const parsed=JSON.parse(await adapter.read(path));
-    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)
-      ||!parsed.unlocked||typeof parsed.unlocked!=='object'||Array.isArray(parsed.unlocked)){
-      throw new Error('Invalid achievements store shape.');
+    const runState=this.plugin.runState;
+    const persisted=runState.achievementUnlocks;
+    if(persisted!=null&&(typeof persisted!=='object'||Array.isArray(persisted))){
+      throw new Error('Invalid achievement unlock data in plugin settings.');
+    }
+    const combined={...(persisted||{})};
+    const adapter=this.app.vault.adapter;
+    const legacyPath=`${this.plugin.manifest.dir || this.plugin.manifest.id}/achievements.json`;
+    if(await adapter.exists(legacyPath)){
+      const parsed=JSON.parse(await adapter.read(legacyPath));
+      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)
+        ||!parsed.unlocked||typeof parsed.unlocked!=='object'||Array.isArray(parsed.unlocked)){
+        throw new Error('Invalid legacy achievement store shape.');
+      }
+      Object.assign(combined,parsed.unlocked);
     }
     const known=new Set(REGISTRY.map(a=>a.id));
-    this.unlocked=Object.fromEntries(Object.entries(parsed.unlocked)
+    this.unlocked=Object.fromEntries(Object.entries(combined)
       .filter(([id,value])=>known.has(id)&&!!value));
+    if(JSON.stringify(runState.achievementUnlocks||{})!==JSON.stringify(this.unlocked)){
+      runState.achievementUnlocks=this.unlocked;
+      await this.plugin._saveAll();
+    }
   }
-  async writeStore(){ await this.app.vault.adapter.write(this.storePath(),JSON.stringify({unlocked:this.unlocked})); }
+  async writeStore(){
+    this.plugin.runState.achievementUnlocks=this.unlocked;
+    await this.plugin._saveAll();
+  }
   isUnlocked(id){ return !!this.unlocked[id]; }
   refreshViews(){ this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach(l=>l.view.refresh&&l.view.refresh()); }
 
@@ -3567,31 +3735,48 @@ class Achievements {
   }
   async _readVaultSnapshot(){
     const md=this.app.vault.getMarkdownFiles(), cache=this.app.metadataCache;
-    let links=0,words=0;
+    let links=0,words=0,reflectionNotes=0;
     const contents=await Promise.all(md.map(file=>this.app.vault.cachedRead(file)));
     md.forEach((file,index)=>{
       const metadata=cache.getFileCache(file);
       if(metadata?.links)links+=metadata.links.length;
       words+=contents[index].match(/\S+/g)?.length||0;
+      const frontmatter=metadata?.frontmatter;
+      const habitReference=frontmatter?.habit;
+      const references=Array.isArray(habitReference) ? habitReference : [habitReference];
+      const linksToHabits=references.some(reference=>{
+        if(typeof reference!=='string')return false;
+        const target=reference.replace(/^\[\[/,'').replace(/\]\]$/,'').split('|')[0].trim();
+        const resolved=this.app.metadataCache.getFirstLinkpathDest(target,file.path);
+        const habitFolder=this.plugin.settings.habitFolder.replace(/\/+$/,'');
+        return !!resolved && (!habitFolder || resolved.path.startsWith(`${habitFolder}/`));
+      });
+      if(frontmatter?.habitReflection===true&&linksToHabits)reflectionNotes++;
     });
     return {
       notes:md.length,
       links,
       words,
       dailyNoteStreak:this.dailyNoteStreak(md),
-      reflectionNotes:0,
+      reflectionNotes,
     };
   }
   dailyNoteStreak(md){
-    const set=new Set(md.map(f=>f.basename).filter(n=>/^\d{4}-\d{2}-\d{2}$/.test(n)));
+    const folder=(this.plugin.settings.dailyNoteFolder||'').replace(/\/+$/,'');
+    const prefix=folder?`${folder}/`:'';
+    const format=this.plugin.settings.dailyNoteFormat||'YYYY-MM-DD';
+    const set=new Set(md.filter(file=>file.path.startsWith(prefix))
+      .map(file=>moment(file.basename,format,true))
+      .filter(date=>date.isValid()).map(date=>date.format('YYYY-MM-DD')));
     let streak=0;
-    const date=new Date();
-    const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+    let day=hrNow().startOf('day');
+    const today=day.format('YYYY-MM-DD');
+    if(!set.has(today))day.subtract(1,'day');
     for(;;){
-      const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+      const key=day.format('YYYY-MM-DD');
       if(!set.has(key))break;
       streak++;
-      d.setDate(d.getDate()-1);
+      day.subtract(1,'day');
     }
     return streak;
   }

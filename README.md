@@ -7,6 +7,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Daily dashboard in the left sidebar with cooldown-aware check-ins and a cooldown banner shown only while cooldown is active.
 - Statistics page with current-month completion rankings, per-habit progress, and monthly level comparisons.
 - Achievement graph with unlock tracking and achievement notifications.
+- Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
 - Sub-habits, including cross-habit chain prerequisites, an optional weekly timeline in settings, and actions that open a URL, note, or Obsidian command.
 - Weekday, weekend, or everyday sub-habit schedules; sub-habit settings autosave as you edit.
 - Per-habit and overall streaks and completion history.
@@ -75,6 +76,21 @@ When a habit note is loaded, older parallel-array sub-habit fields are automatic
 Enable **Enable water bonus** in plugin settings. Set the daily note folder and filename format to match your vault, and choose the frontmatter property that stores water. Water values are in millilitres. The **Water per command (ml)** setting controls the amount added by **Add water** (250 ml by default).
 
 XP water bonuses scale with the logged amount relative to **Water scale**, and are capped by **Max multiplier**. The dashboard displays today's logged water and provides a button to add the configured amount.
+
+## Achievement progress
+
+Achievement unlocks and evidence are stored in Habit Radar's plugin data so Obsidian Sync can carry them across devices. Water-bonus dates and selected non-negotiable completion dates begin tracking after this version is installed; earlier per-sub-habit history cannot be reconstructed.
+
+Habit reflection notes count when their frontmatter explicitly identifies them and links to a habit:
+
+```yaml
+---
+habitReflection: true
+habit: "[[habits/Read]]"
+---
+```
+
+The settings page shows progress for measurable achievements. Phoenix requires a streak-restoration feature, and Total Recall requires an integration with a spaced-repetition plugin; both are listed there until those event sources are available.
 
 ## Protocol URL
 
