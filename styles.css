@@ -39,7 +39,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--background-primary);
+  background: transparent;
   overflow: hidden;
 }
 
@@ -481,7 +481,7 @@ body {
   min-height: 68px;
   padding: 8px 10px;
   border-radius: 11px;
-  background: var(--hr-surface);
+  background: transparent;
   border: 1px solid var(--hr-border);
   transition: background .15s, opacity .2s;
 }
@@ -597,7 +597,7 @@ body {
 
 /* ── Expanded card ──────────────────────────────────────────── */
 .habit-card {
-  background: var(--hr-surface);
+  background: transparent;
   border-radius: 16px;
   margin-bottom: 10px;
   overflow: hidden;
@@ -643,6 +643,68 @@ body {
 
 .habit-card-inner {
   padding: 14px;
+}
+
+.hr-daily-completion {
+  margin: 14px 0;
+}
+
+.hr-daily-completion-title {
+  margin: 0 0 10px;
+  color: var(--hr-text);
+  font-size: 14px;
+}
+
+.hr-daily-completion-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hr-daily-completion-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 5px;
+  border: 1px solid var(--hr-border);
+  border-radius: 12px;
+  background: transparent;
+  text-align: center;
+}
+
+.hr-daily-completion-ring {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+
+.hr-daily-completion-ring svg {
+  display: block;
+  width: 64px;
+  height: 64px;
+}
+
+.hr-daily-completion-ring span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--hr-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hr-daily-completion-card > strong {
+  color: var(--hr-text);
+  font-size: 11px;
+}
+
+.hr-daily-completion-count,
+.hr-daily-completion-difference {
+  color: var(--hr-text-muted);
+  font-size: 9px;
 }
 
 /* Flip animation */
@@ -1129,7 +1191,24 @@ body {
   min-width: 70px;
 }
 .habit-subedit-main .habit-subedit-time { flex: 0 1 145px; }
-.habit-subedit-main .habit-subedit-days { flex: 0 0 auto; max-width: 110px; }
+.habit-subedit-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.habit-subedit-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border: 1px solid var(--hr-border);
+  border-radius: 6px;
+  color: var(--hr-text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.habit-subedit-day input { margin: 0; }
 .habit-subedit-chain {
   display: flex;
   align-items: center;
@@ -1183,17 +1262,17 @@ body {
   width: fit-content;
   padding: 2px 0;
 }
-.habit-subedit-status {
-  flex: 1;
-  margin-right: auto;
+.habit-subedit-page-status {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 10px;
+  padding: 8px;
+  border-top: 1px solid var(--hr-border);
+  background: var(--background-primary);
   color: var(--hr-text-muted);
-  font-size: 10px;
-}
-.habit-subedit-controls { margin-bottom: 14px; }
-.habit-subedit-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  font-size: 11px;
+  text-align: right;
 }
 
 /* ── All-habits editor: collapsible per-habit sections ──────── */
@@ -1476,7 +1555,7 @@ body {
 
 @media (hover: hover) and (pointer: fine) {
   .habit-compact-row:hover {
-    background: var(--hr-surface-2);
+    background: transparent;
   }
   .habit-compact-label:hover {
     color: var(--hr-accent);
@@ -1546,15 +1625,6 @@ body {
     font-size: 16px;
   }
 
-  .habit-subedit-main .habit-subedit-days {
-    grid-column: 1;
-    grid-row: 3;
-    width: 100%;
-    max-width: none;
-    min-height: 34px;
-    font-size: 16px;
-  }
-
   .habit-subedit-main .habit-subedit-del {
     grid-column: 2;
     grid-row: 2;
@@ -1586,7 +1656,7 @@ body {
 
   .habit-subedit-order {
     grid-column: 2;
-    grid-row: 3;
+    grid-row: 2;
   }
 
   .habit-subedit-action .habit-subedit-actval {
@@ -1599,10 +1669,18 @@ body {
     flex-direction: column;
   }
 
-  .habit-subedit-controls button,
-  .habit-subedit-footer button {
+  .habit-subedit-controls button {
     min-height: 42px;
     padding-inline: 16px;
+  }
+  .hr-daily-completion-cards { gap: 5px; }
+  .hr-daily-completion-card { padding: 8px 2px; }
+  .hr-daily-completion-count,
+  .hr-daily-completion-difference { font-size: 8px; }
+  .habit-subedit-day {
+    min-height: 32px;
+    padding-inline: 7px;
+    font-size: 12px;
   }
 
   .habit-dashboard-scroll {

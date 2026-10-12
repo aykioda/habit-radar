@@ -4,12 +4,13 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 
 ## Features
 
-- Daily dashboard in the left sidebar with cooldown-aware check-ins and a cooldown banner shown only while cooldown is active.
+- Daily dashboard in the left sidebar with cooldown-aware check-ins; while cooldown is active, habit cards are hidden, cooldown settings are locked, and daily completion rings compare today with yesterday and a week ago.
 - Separate Statistics and Achievement Progress page, opened with a command, with current-month habit rankings and monthly level comparisons.
-- Achievement graph with unlock tracking and achievement notifications.
+- Achievement graph with unlock tracking and popup notifications for achievements and saved check-ins.
 - Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
-- Sub-habits, including cross-habit chain prerequisites, a weekly timeline in the sub-habit editor, and actions that open a URL, note, or Obsidian command.
-- Weekday, weekend, or everyday sub-habit schedules; sub-habit settings autosave as you edit.
+- Sub-habits, including cross-habit chain prerequisites, selectable days of the week, and actions that open a URL, note, or Obsidian command.
+- Sub-habit settings autosave as you edit, with one save status for the editor.
+- Today's completed/scheduled habit count in Obsidian's status bar.
 - Per-habit and overall streaks and completion history.
 - Monthly XP and levels, with lifetime XP tracked separately.
 - XP bonuses for streaks, water, chain progress, and daily habit-completion combos. Random rewards can also add XP.
@@ -35,7 +36,7 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Run **Open Statistics and Achievement Progress** from the command palette to view habit performance, monthly levels, and achievement progress.
 4. Optionally configure water tracking, cooldown times, and non-negotiable sub-habits in plugin settings. Habit Radar uses the device's local timezone. Toggle Flex Mode from the **Toggle Flex Mode** command.
 
-Settings group options by system: habits, water, automation, and sub-habits. The **Edit sub-habits (all habits)** command opens the editor with a weekly timeline, placing each sub-habit on its parent habit's scheduled weekdays and configured time. Click an entry to open its habit note, then edit schedules in the sections below; changes autosave. Each sub-habit can be scheduled every day, weekdays, or weekends. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit; linked chain entries appear after their prerequisite in the timeline.
+Settings group options by system: habits, water, automation, and sub-habits. Use the **Edit sub-habits (all habits)** command to select any combination of days for each sub-habit; changes autosave, and a single status at the bottom of the editor reports save state. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit.
 
 On desktop, **Daily Python script** can be set to a vault-relative or absolute `.py` path. The configured file runs once per day when the vault is open; **Run now** tests it immediately. Set **Python executable** if your interpreter is not available as `python3`.
 
@@ -53,13 +54,13 @@ Times after `@` are optional; without one, the sub-habit is available any time. 
 subHabits:
   - name: Read
     time: 07:30
-    days: weekdays
+    days: [1, 2, 3, 4, 5]
   - name: Long walk
     time: chain
-    days: weekends
+    days: [0, 6]
 ```
 
-`days` can be `weekdays`, `weekends`, or omitted for every day. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
+`days` can be any list of weekday numbers from `0` (Sunday) through `6` (Saturday); legacy `weekdays` and `weekends` values remain supported and are migrated when saved. Omit `days` for every day. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
 
 When a habit note is loaded, older parallel-array sub-habit fields are automatically consolidated into the structured `subHabits` format above. Existing sub-habit IDs, completion progress, actions, and chain prerequisites are preserved.
 

@@ -12,6 +12,8 @@ const SLOT_BUFFER_MINS     = 5;   // grace window around a slot's edges
 const SLOT_EXPAND_MINS     = 10;  // how early a card expands before a slot starts
 const MAX_GLOBAL_TOASTS    = 8;
 const MISSED_DAYS_CAP      = 90;
+const WEEK_DAYS            = [0, 1, 2, 3, 4, 5, 6];
+const WEEK_DAY_LABELS      = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const BASE_XP               = 1;
 const STREAK_BONUS_PER_DAY  = 0.03;
 const STREAK_BONUS_CAP_DAYS = 100;
@@ -26,7 +28,7 @@ const REBASE_SLACK         = 30;
 const BITMAP_BYTES         = Math.ceil((BITMAP_WINDOW_DAYS + REBASE_SLACK) / 8);
 
 // Legacy frontmatter keys removed after migration.
-const RETIRED_FM_KEYS = ['timesToday', 'subExternal', 'penaltyStreak'];
+const RETIRED_FM_KEYS = ['timesToday', 'subExternal', 'penaltyStreak', 'streakSchedule'];
 
 const DEFAULT_SETTINGS = {
   habitFolder:   'habits/(00) base',
@@ -153,19 +155,18 @@ function previousScheduledDate(dateStr, activeDays, lookback = 14) {
 }
 
 // Display a streak only through today or the previous scheduled day.
-function currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, todayKey, streakSchedule = activeDays) {
+function currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, todayKey) {
   if (!streakCurrent || !lastCompletedDate) return 0;
   if (lastCompletedDate === todayKey) return streakCurrent;
-  return lastCompletedDate === previousScheduledDate(todayKey, streakSchedule) ? streakCurrent : 0;
+  return lastCompletedDate === previousScheduledDate(todayKey, activeDays) ? streakCurrent : 0;
 }
 
 // Update the streak when all of today's slots are complete.
 function bumpStreakOnComplete(state, activeDays, todayKey) {
   if (state.lastCompletedDate === todayKey) return; // already counted today
-  const prevScheduled = previousScheduledDate(todayKey, state.streakSchedule || activeDays);
+  const prevScheduled = previousScheduledDate(todayKey, activeDays);
   state.streakCurrent      = (state.lastCompletedDate === prevScheduled) ? state.streakCurrent + 1 : 1;
   state.lastCompletedDate  = todayKey;
-  state.streakSchedule     = [...activeDays];
   state.streakBest         = Math.max(state.streakBest || 0, state.streakCurrent);
   state.totalCompletions   = (state.totalCompletions || 0) + 1;
 }
@@ -407,6 +408,19 @@ function slotInteractability(slot, h, settings) {
 }
 
 /* ── Slot parsing ───────────────────────────────────────────── */
+function normalizeSlotDays(value) {
+  if (Array.isArray(value)) {
+    const days = [...new Set(value
+      .filter(day => Number.isInteger(day) || (typeof day === 'string' && /^\d$/.test(day)))
+      .map(Number)
+      .filter(day => WEEK_DAYS.includes(day)))].sort((a, b) => a - b);
+    return days;
+  }
+  if (value === 'weekdays') return [1, 2, 3, 4, 5];
+  if (value === 'weekends') return [0, 6];
+  return [...WEEK_DAYS];
+}
+
 function slotRecords(fm) {
   const source = Array.isArray(fm.subHabits) ? fm.subHabits : [];
   const hasCompactStrings = fm.plannedTime == null && source.some(item =>
@@ -424,18 +438,17 @@ function slotRecords(fm) {
         return {
           id: '', name: (at < 0 ? withoutMode : withoutMode.slice(0, at)).trim(),
           time: at < 0 ? 'any' : withoutMode.slice(at + 1).trim(),
-          days: mode, action: '', dependsOn: '', origin: index,
+          days: normalizeSlotDays(mode), action: '', dependsOn: '', origin: index,
         };
       }
       const item = sourceItem && typeof sourceItem === 'object' && !Array.isArray(sourceItem)
         ? sourceItem
         : {};
-      const days = ['weekdays', 'weekends'].includes(item.days) ? item.days : 'all';
       return {
         id: typeof item.id === 'string' ? item.id : '',
         name: String(item.name ?? ''),
         time: String(item.time ?? 'any'),
-        days,
+        days: normalizeSlotDays(item.days),
         action: String(item.action ?? ''),
         dependsOn: String(item.dependsOn ?? ''),
         origin: index,
@@ -453,7 +466,7 @@ function slotRecords(fm) {
     id: typeof ids[index] === 'string' ? ids[index] : '',
     name: String(source[index] ?? ''),
     time: String(times[index] ?? 'any'),
-    days: ['weekdays', 'weekends'].includes(dayModes[index]) ? dayModes[index] : 'all',
+    days: normalizeSlotDays(dayModes[index]),
     action: typeof actions[index] === 'string' ? actions[index] : '',
     dependsOn: typeof dependencies[index] === 'string' ? dependencies[index] : '',
     origin: index,
@@ -462,10 +475,8 @@ function slotRecords(fm) {
 
 function parseSlots(fm, dateKey = hrNow().format(DATE_FMT), includeAllDays = false) {
   const day = moment(dateKey, DATE_FMT).day();
-  const weekday = day !== 0 && day !== 6;
   const slots = slotRecords(fm)
-    .filter(record => includeAllDays || record.days === 'all'
-      || (weekday ? record.days === 'weekdays' : record.days === 'weekends'))
+    .filter(record => includeAllDays || record.days.includes(day))
     .map(record => {
     const s = String(record.time ?? 'any').trim().toLowerCase();
     const name = record.name;
@@ -774,10 +785,6 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
 
     if (!f.bitmapEpoch && backup?.bitmapEpoch) { f.bitmapEpoch = backup.bitmapEpoch; appliedMissing = { ...appliedMissing, bitmapEpoch: backup.bitmapEpoch }; }
     if (!f.completionBitmap && backup?.completionBitmap) { f.completionBitmap = backup.completionBitmap; appliedMissing = { ...appliedMissing, completionBitmap: backup.completionBitmap }; }
-    if (!Array.isArray(f.streakSchedule) && Array.isArray(backup?.streakSchedule)) {
-      f.streakSchedule = backup.streakSchedule;
-      appliedMissing = { ...appliedMissing, streakSchedule: backup.streakSchedule };
-    }
     let monthlyHistory = normalizeMonthlyHistory(f.monthlyHistory ?? backup?.monthlyHistory);
     const currentMonth = hrNow().format('YYYY-MM');
     if (f.monthlyPeriod && f.monthlyPeriod !== currentMonth
@@ -827,7 +834,7 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
         id,
         name: record.name,
         time: record.time,
-        ...(record.days !== 'all' ? { days: record.days } : {}),
+        ...(record.days.length < WEEK_DAYS.length ? { days: record.days } : {}),
         ...(record.action ? { action: record.action } : {}),
         ...(record.dependsOn ? { dependsOn: record.dependsOn } : {}),
       };
@@ -874,9 +881,6 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
   await ensureHabitFormat(app, file, fm, file.basename, backups);
 
   const activeDays = (Array.isArray(fm.target) ? fm.target : [fm.target ?? 0]).map(Number);
-  const rawStreakSchedule = Array.isArray(fm.streakSchedule) ? fm.streakSchedule.map(Number) : activeDays;
-  const streakSchedule = rawStreakSchedule.filter(day => Number.isInteger(day) && day >= 0 && day <= 6);
-  if (!streakSchedule.length) streakSchedule.push(...activeDays);
   const { timeless, slots, timesPerDay } = parseSlots(fm, today);
 
   // The bitmap is read-only here; it only feeds history displays.
@@ -936,10 +940,9 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
     activeDays, timeless, slots, timesPerDay,
     instanceSet, instances,   // display-only, decoded from the bitmap
     bitmapHex, bitmapEpoch,
-    streak: currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, today, streakSchedule),
+    streak: currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, today),
     streakCurrent, streakBest, lastCompletedDate, totalCompletions, totalChecks, verifiedChecks,
-    streakSchedule,
-    missed: countMissedDays(streakSchedule, lastCompletedDate, today),
+    missed: countMissedDays(activeDays, lastCompletedDate, today),
     level, xp, xpNeeded: xpForLevel(level),
     monthlyLevel, monthlyXp, monthlyXpNeeded: xpForLevel(monthlyLevel), monthKey,
     monthlyHistory,
@@ -982,7 +985,6 @@ function habitPersistPayload(h, liveState) {
     streakCurrent:     liveState.streakCurrent,
     streakBest:        liveState.streakBest,
     lastCompletedDate: liveState.lastCompletedDate,
-    streakSchedule:    liveState.streakSchedule,
     totalCompletions:  liveState.totalCompletions,
     totalChecks:       liveState.totalChecks,
     verifiedChecks:    liveState.verifiedChecks,
@@ -996,7 +998,6 @@ function habitBackupPayload(h, liveState) {
     streakCurrent:     liveState.streakCurrent,
     streakBest:        liveState.streakBest,
     lastCompletedDate: liveState.lastCompletedDate,
-    streakSchedule:    liveState.streakSchedule,
     totalCompletions:  liveState.totalCompletions,
     totalChecks:       liveState.totalChecks,
     verifiedChecks:    liveState.verifiedChecks,
@@ -1028,7 +1029,6 @@ function makeLiveState(h) {
     streakCurrent:     h.streakCurrent,
     streakBest:        h.streakBest,
     lastCompletedDate: h.lastCompletedDate,
-    streakSchedule:    h.streakSchedule,
     totalCompletions:  h.totalCompletions,
     totalChecks:       h.totalChecks,
     verifiedChecks:    h.verifiedChecks,
@@ -1041,7 +1041,7 @@ function makeLiveState(h) {
 function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0) {
   liveState.totalChecks = (liveState.totalChecks || 0) + 1;
   liveState.verifiedChecks = (liveState.verifiedChecks || 0) + 1;
-  const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey, liveState.streakSchedule);
+  const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
   const base = xpPerPress(streak, penalty);
   const chainBonus = base * (chainMultiplier - 1);
   const waterBonus = (base + chainBonus) * (waterMultiplier - 1);
@@ -1066,7 +1066,7 @@ function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainM
     liveState.bitmapHex   = bm.completionBitmap;
     liveState.bitmapEpoch = bm.bitmapEpoch;
   }
-  const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey, liveState.streakSchedule);
+  const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
   const achievement = finished && [7, 30, 365].includes(newStreak) ? newStreak : null;
   return {
     earned, finished, base, streakBonus: base - BASE_XP, waterBonus, chainBonus, randomBonus, comboBonus,
@@ -1176,7 +1176,7 @@ function buildCompactRow(h, liveState, opts = {}) {
         if (isDone)       segEl.textContent = '✓';
         else if (done > 0) segEl.textContent = `${done}/${total}`;
         else {
-          const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey, liveState.streakSchedule);
+          const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
           segEl.textContent = streak > 0 ? `+${streak}🔥` : '＋';
         }
       }
@@ -1194,7 +1194,7 @@ function buildCompactRow(h, liveState, opts = {}) {
 /* ── Info panel ─────────────────────────────────────────────── */
 function buildInfoPanel(h, liveState, doneSlots, onSegPress, opts = {}) {
   const wrap   = domEl('div', 'habit-info-panel');
-  const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey, liveState.streakSchedule);
+  const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
   const xpPct  = Math.min(liveState.monthlyXp / xpForLevel(liveState.monthlyLevel), 1);
   const required = new Set(opts.nonNegotiables || []);
   const title = wrap.createEl('div', { cls: 'habit-info-title' });
@@ -1292,6 +1292,10 @@ class HabitDashboardView extends ItemView {
     const scheduled = habits.filter(h => h.activeDays.includes(dow));
     this._buildNonNegotiableSummary(scroll, habits);
     if (s.waterEnabled) this._buildWaterCard(scroll);
+    if (isInCooldown(s)) {
+      this._buildDailyCompletionSummary(scroll, habits, today);
+      return;
+    }
 
     if (!habits.length) {
       scroll.createEl('p', { text: `⚠️ No habits found in ${s.habitFolder}`,
@@ -1317,6 +1321,56 @@ class HabitDashboardView extends ItemView {
     const time = this.plugin.settings.cooldownStart;
     const banner = container.createEl('div', { cls: 'habit-cooldown-banner' });
     banner.createEl('span', { text: `🌙 Cooldown active since ${time}` });
+  }
+
+  _buildDailyCompletionSummary(container, habits, today) {
+    const section = container.createEl('section', { cls: 'hr-daily-completion' });
+    section.createEl('h3', { cls: 'hr-daily-completion-title', text: 'Daily completion' });
+    const days = [
+      { label: 'Today', date: today.clone() },
+      { label: 'Yesterday', date: today.clone().subtract(1, 'day') },
+      { label: 'A week ago', date: today.clone().subtract(7, 'days') },
+    ];
+    const currentPercent = this._completionForDate(habits, days[0].date);
+    const cards = section.createEl('div', { cls: 'hr-daily-completion-cards' });
+    days.forEach(({ label, date }, index) => {
+      const progress = index === 0 ? currentPercent : this._completionForDate(habits, date);
+      const card = cards.createEl('div', { cls: 'hr-daily-completion-card' });
+      card.setAttribute('aria-label', `${label}: ${progress.percent}% (${progress.completed} of ${progress.scheduled} habits)`);
+      const ring = card.createEl('div', { cls: 'hr-daily-completion-ring' });
+      const radius = 28;
+      const circumference = 2 * Math.PI * radius;
+      const filled = circumference * progress.percent / 100;
+      ring.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="${radius}" fill="none" stroke="var(--hr-track)" stroke-width="5"/>
+        <circle cx="32" cy="32" r="${radius}" fill="none" stroke="var(--hr-accent)" stroke-width="5"
+          stroke-dasharray="${filled.toFixed(2)} ${circumference.toFixed(2)}"
+          stroke-linecap="round" transform="rotate(-90 32 32)"/>
+      </svg><span>${progress.percent}%</span>`;
+      card.createEl('strong', { text: label });
+      card.createEl('span', {
+        cls: 'hr-daily-completion-count',
+        text: progress.scheduled ? `${progress.completed}/${progress.scheduled} habits` : 'No habits scheduled',
+      });
+      if (index > 0 && currentPercent.scheduled && progress.scheduled) {
+        const difference = progress.percent - currentPercent.percent;
+        card.createEl('span', {
+          cls: 'hr-daily-completion-difference',
+          text: `${difference > 0 ? '+' : ''}${difference} pp vs today`,
+        });
+      }
+    });
+  }
+
+  _completionForDate(habits, date) {
+    const dateKey = date.format(DATE_FMT);
+    const scheduled = habits.filter(habit => habit.activeDays.includes(date.day()));
+    const completed = scheduled.filter(habit => habit.instanceSet.has(dateKey)).length;
+    return {
+      scheduled: scheduled.length,
+      completed,
+      percent: scheduled.length ? Math.round(completed / scheduled.length * 100) : 0,
+    };
   }
 
   _buildStatistics(container, habits) {
@@ -1465,7 +1519,7 @@ class HabitDashboardView extends ItemView {
           const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
           if (willFinish) this._animating = true;
           const chainMult = chainMultiplier(slot, slotIdx);
-          await this._press(h, liveState, segEl, e, host, penalty, chainMult);
+          await this._press(h, liveState, segEl, e, host, penalty, chainMult, slot.name);
           reRenderInfo();
           if (willFinish) animateCardDone(card, () => {
             this._animating = false;
@@ -1514,7 +1568,7 @@ class HabitDashboardView extends ItemView {
           const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
           if (willFinish && expanded) this._animating = true;
           const chainMult = chainMultiplier(slot, slotIdx);
-          await this._press(h, liveState, segEl, e, host, gate.penalty, chainMult);
+          await this._press(h, liveState, segEl, e, host, gate.penalty, chainMult, slot.name);
           renderCompact();
           if (willFinish && expanded) {
             animateCardDone(expandEl.querySelector('.habit-card'), () => {
@@ -1550,7 +1604,7 @@ class HabitDashboardView extends ItemView {
             // Prevent the file-change refresh from interrupting the done animation.
             if (willFinish) this._animating = true;
             const chainMult = chainMultiplier(slot, slotIdx);
-            await this._press(h, liveState, segEl, e, host, false, chainMult);
+            await this._press(h, liveState, segEl, e, host, false, chainMult, slot.name);
             reRenderInfo(); renderCompact();
             if (willFinish) {
               animateCardDone(card, () => {
@@ -1655,7 +1709,7 @@ class HabitDashboardView extends ItemView {
           if (!allowed) return;
           if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
           const chainMult = chainMultiplier(slot, idx);
-          await this._press(h, liveState, segEl, e, host, penalty, chainMult);
+          await this._press(h, liveState, segEl, e, host, penalty, chainMult, slot.name);
           renderCompact();
         } : null,
       }));
@@ -1679,7 +1733,7 @@ class HabitDashboardView extends ItemView {
             const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
             if (willFinish) this._animating = true;
             const chainMult = chainMultiplier(slot, slotIdx);
-            await this._press(h, liveState, segEl, e, host, penalty, chainMult);
+            await this._press(h, liveState, segEl, e, host, penalty, chainMult, slot.name);
             reRenderInfo(); renderCompact();
             if (willFinish) animateCardDone(card, () => {
               this._animating = false;
@@ -1699,7 +1753,7 @@ class HabitDashboardView extends ItemView {
     wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded);
   }
 
-  async _press(h, liveState, segEl, e, host, penalty = false, extraMult = 1) {
+  async _press(h, liveState, segEl, e, host, penalty = false, extraMult = 1, slotName = '') {
     if (this._pressingMap.get(h.file.path)) return;
     this._pressingMap.set(h.file.path, true);
     try {
@@ -1724,10 +1778,10 @@ class HabitDashboardView extends ItemView {
       }
       if (persisted) {
         const detail = formatXPBreakdown(reward);
-        const notices = [`+${earned.toFixed(1)} XP (${detail})`];
-        if (reward.leveledUp) notices.push(`Level up! Monthly Lv${liveState.monthlyLevel} · lifetime Lv${liveState.level}`);
-        if (reward.achievement) notices.push(`🏅 ${reward.achievement}-day streak milestone!`);
-        new Notice(notices.join('\n'), 5000);
+        const details = [`+${earned.toFixed(1)} XP (${detail})`];
+        if (reward.leveledUp) details.push(`Level up! Monthly Lv${liveState.monthlyLevel} · lifetime Lv${liveState.level}`);
+        if (reward.achievement) details.push(`🏅 ${reward.achievement}-day streak milestone!`);
+        this.plugin._notifyCheckin(`${h.label} · ${slotName || 'check-in'}`, details.join(' · '));
       }
     } finally {
       this._pressingMap.set(h.file.path, false);
@@ -1833,7 +1887,7 @@ class CommandSuggestModal extends FuzzySuggestModal {
   onChooseItem(command) { this.onPick(command); }
 }
 
-// Edit each habit in its own collapsible section with an independent Save.
+// Edit each habit in its own collapsible section.
 class AllHabitsEditorModal extends Modal {
   constructor(app, plugin, files, onSaved) {
     super(app);
@@ -1846,18 +1900,20 @@ class AllHabitsEditorModal extends Modal {
     this.contentEl.createEl('h2', { text: 'Edit sub-habits' });
     this.sectionsEl = this.contentEl.createEl('div', { cls: 'habit-subedit-sections' });
     this.sectionsEl.createEl('p', { text: 'Loading sub-habits…' });
+    this.saveStatus = this.contentEl.createEl('div', { cls: 'habit-subedit-page-status', text: 'Loading sub-habits…' });
     this.loadSections().catch(error => {
       console.error('[HabitRadar] unable to load sub-habit editor:', error);
       this.sectionsEl.empty();
       this.sectionsEl.createEl('p', { text: 'Could not load sub-habits. Check the console for details.' });
+      this.saveStatus.setText('Could not load sub-habits');
       new Notice('Habit Radar: could not load sub-habits.');
     });
   }
   onClose() {
     this.editors?.forEach(editor => {
       clearTimeout(editor._autosaveTimer);
-      if (editor._dirty && editor.rows.some(row => validateSlotTime(row.time) !== null)) {
-        new Notice(`Habit Radar: fix invalid sub-habit times before closing ${editor.file.basename}.`);
+      if (editor._dirty && editor.rows.some(row => validateSlotTime(row.time) !== null || !row.days.length)) {
+        new Notice(`Habit Radar: fix invalid times and select at least one day before closing ${editor.file.basename}.`);
         return;
       }
       if (editor._dirty) editor.save().catch(error => {
@@ -1876,20 +1932,24 @@ class AllHabitsEditorModal extends Modal {
       return fm;
     }));
     this.sectionsEl.empty();
-    this.sectionsEl.createEl('h3', { text: 'Weekly timeline' });
-    this.timelineContainer = this.sectionsEl.createEl('div', { cls: 'hr-subhabit-timeline-container' });
-    this.refreshTimeline();
     this.editors = [];
+    this._saveStates = new Map();
     this.files.forEach((file, index) => this._buildSection(file, true, chainOptions, frontmatters[index]));
+    this.updateSaveStatus();
   }
-  refreshTimeline() {
-    const renderer = this.plugin.settingsTab;
-    if (!renderer || !this.timelineContainer?.isConnected) return;
-    renderer.renderSubHabitTimeline(this.timelineContainer).catch(error => {
-      console.error('[HabitRadar] unable to refresh editor timeline:', error);
-      this.timelineContainer.empty();
-      this.timelineContainer.createEl('p', { text: 'Could not load the sub-habit schedule.' });
-    });
+  setSaveState(file, state) {
+    this._saveStates.set(file.path, state);
+    this.updateSaveStatus();
+  }
+  updateSaveStatus() {
+    if (!this.saveStatus) return;
+    const states = [...(this._saveStates?.values() || [])];
+    let text = 'All changes saved';
+    if (states.includes('invalid')) text = 'Choose at least one day and fix invalid times';
+    else if (states.includes('error')) text = 'Some changes could not be saved';
+    else if (states.includes('saving')) text = 'Saving changes…';
+    else if (states.includes('pending')) text = 'Unsaved changes…';
+    this.saveStatus.setText(text);
   }
   _buildSection(file, openByDefault, chainOptions, fm) {
     const title = fm.title || file.basename;
@@ -1899,7 +1959,7 @@ class AllHabitsEditorModal extends Modal {
     details.createEl('summary', { text: `${fm.icon || '❓'} ${title}` });
     const body = details.createEl('div', { cls: 'habit-subedit-section-body' });
 
-    const editor = new SubHabitEditor(this.app, this.plugin, file, body, () => this.onSaved?.(), chainOptions, fm);
+    const editor = new SubHabitEditor(this.app, this.plugin, file, body, () => this.onSaved?.(), chainOptions, fm, state => this.setSaveState(file, state));
     this.editors.push(editor);
     editor.mount();
   }
@@ -1907,7 +1967,7 @@ class AllHabitsEditorModal extends Modal {
 
 // Reusable sub-habit row editor.
 class SubHabitEditor {
-  constructor(app, plugin, file, containerEl, onSaved, chainOptions = [], frontmatter = null) {
+  constructor(app, plugin, file, containerEl, onSaved, chainOptions = [], frontmatter = null, onSaveState = () => {}) {
     this.app = app;
     this.plugin = plugin;
     this.file = file;
@@ -1915,6 +1975,7 @@ class SubHabitEditor {
     this.onSaved = onSaved;
     this.chainOptions = chainOptions;
     this.frontmatter = frontmatter;
+    this.onSaveState = onSaveState;
   }
 
   mount() {
@@ -1934,7 +1995,7 @@ class SubHabitEditor {
         actionType:  ai < 0 ? 'none' : String(s.action).slice(0, ai),
         actionValue: ai < 0 ? ''     : String(s.action).slice(ai + 1),
         dependsOn: s.dependsOn || '',
-        days: s.days || 'all',
+        days: normalizeSlotDays(s.days),
       };
     });
 
@@ -1955,7 +2016,7 @@ class SubHabitEditor {
         id: createSlotId(),
         name: '',
         time: 'any',
-        days: 'all',
+        days: [...WEEK_DAYS],
         actionType: 'none',
         actionValue: '',
         dependsOn: '',
@@ -1963,11 +2024,6 @@ class SubHabitEditor {
       this.render();
       this.queueAutosave();
     };
-
-    const footer = this.containerEl.createEl('div', { cls: 'habit-subedit-footer' });
-    this.autosaveStatus = footer.createEl('span', { cls: 'habit-subedit-status', text: 'Changes save automatically' });
-    this.saveBtn = footer.createEl('button', { text: 'Save now', cls: 'mod-cta' });
-    this.saveBtn.onclick = () => this.save(true);
 
     this.refreshValidity();
   }
@@ -1997,13 +2053,21 @@ class SubHabitEditor {
     const time = top.createEl('input', { cls: 'habit-subedit-time', attr: { type: 'text', placeholder: 'any / chain / 07:30 / 07:00-08:00' } });
     time.value = row.time;
 
-    const days = top.createEl('select', { cls: 'habit-subedit-days' });
-    [['all', 'Every day'], ['weekdays', 'Weekdays'], ['weekends', 'Weekends']].forEach(([value, label]) => {
-      const option = days.createEl('option', { text: label });
-      option.value = value;
+    const days = el.createEl('div', { cls: 'habit-subedit-days' });
+    const dayInputs = [];
+    WEEK_DAYS.forEach(day => {
+      const label = days.createEl('label', { cls: 'habit-subedit-day' });
+      const checkbox = label.createEl('input', { attr: { type: 'checkbox' } });
+      checkbox.checked = row.days.includes(day);
+      checkbox.setAttribute('aria-label', WEEK_DAY_LABELS[day]);
+      label.createEl('span', { text: WEEK_DAY_LABELS[day] });
+      dayInputs.push(checkbox);
+      checkbox.onchange = () => {
+        row.days = WEEK_DAYS.filter((_, index) => dayInputs[index].checked);
+        this.refreshValidity();
+        this.queueAutosave();
+      };
     });
-    days.value = row.days || 'all';
-    days.onchange = () => { row.days = days.value; this.queueAutosave(); };
 
     const del = top.createEl('button', { cls: 'habit-subedit-del', text: '✕' });
     del.disabled = this.rows.length <= 1; // keep at least one sub-habit
@@ -2101,47 +2165,51 @@ class SubHabitEditor {
   }
 
   refreshValidity() {
-    const anyInvalid = this.rows.some(r => validateSlotTime(r.time) !== null);
-    if (this.saveBtn) this.saveBtn.disabled = anyInvalid;
+    const invalid = this.rows.some(r => validateSlotTime(r.time) !== null)
+      || this.rows.some(row => !row.days.length);
+    this.onSaveState(invalid ? 'invalid' : this._dirty ? 'pending' : 'saved');
   }
 
   queueAutosave() {
     this._dirty = true;
-    if (this.rows.some(row => validateSlotTime(row.time) !== null)) {
-      if (this.autosaveStatus) this.autosaveStatus.setText('Fix the invalid time to save');
+    if (this.rows.some(row => validateSlotTime(row.time) !== null || !row.days.length)) {
+      this.onSaveState('invalid');
       return;
     }
     clearTimeout(this._autosaveTimer);
-    if (this.autosaveStatus) this.autosaveStatus.setText('Unsaved changes…');
+    this.onSaveState('pending');
     this._autosaveTimer = window.setTimeout(() => {
       this.save().catch(error => {
         console.error('[HabitRadar] unable to autosave sub-habits:', error);
-        if (this.autosaveStatus) this.autosaveStatus.setText('Autosave failed');
+        this.onSaveState('error');
         new Notice(`Habit Radar: could not autosave sub-habits for ${this.file.basename}.`);
       });
     }, 500);
   }
 
-  async save(showNotice = false) {
-    if (this.rows.some(r => validateSlotTime(r.time) !== null)) return;
+  async save() {
+    if (this.rows.some(r => validateSlotTime(r.time) !== null || !r.days.length)) {
+      this.onSaveState('invalid');
+      return false;
+    }
     if (!this._dirty) return true;
     clearTimeout(this._autosaveTimer);
     if (this._saving) {
       this._saveAgain = true;
       return this._saving;
     }
-    this.autosaveStatus?.setText('Saving…');
+    this.onSaveState('saving');
     this._dirty = false;
     this._saving = this.plugin.saveSubHabits(
       this.file, this.rows, this.oldSlots, this.oldSlotsDone, this.oldTimesTodayDate)
       .then(ok => {
         if (!ok) {
           this._dirty = true;
-          this.autosaveStatus?.setText('Save failed');
+          this.onSaveState('error');
+          new Notice(`Habit Radar: could not save sub-habits for ${this.file.basename}.`);
           return false;
         }
-        this.autosaveStatus?.setText('Saved');
-        if (showNotice) new Notice(`Sub-habits saved: ${this.file.basename}`);
+        this.onSaveState('saved');
         this.onSaved?.();
         return true;
       })
@@ -2193,7 +2261,13 @@ class HabitRadarPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE_DASHBOARD, leaf => new HabitDashboardView(leaf, this));
     this.registerView(VIEW_TYPE_PROGRESS, leaf => new HabitProgressView(leaf, this));
-    this.app.workspace.onLayoutReady(() => this._refreshDashboards());
+    this.statusBarItem = this.addStatusBarItem();
+    this.statusBarItem.addClass('habit-radar-status-bar');
+    this.statusBarItem.setText('Habit Radar …');
+    this.app.workspace.onLayoutReady(() => {
+      this._refreshDashboards();
+      this._refreshStatusBar();
+    });
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
       if (leaf?.view instanceof HabitDashboardView) {
         leaf.view._render().catch(error => {
@@ -2224,7 +2298,6 @@ class HabitRadarPlugin extends Plugin {
       if (!file?.path || !isHabitPath(file.path)) return;
       this._refreshDashboards();
       this._refreshProgressViews();
-      this._activeSubHabitEditor?.refreshTimeline();
     };
     this.registerEvent(this.app.vault.on('modify', refreshChangedHabit));
     this.registerEvent(this.app.vault.on('create', refreshChangedHabit));
@@ -2234,7 +2307,6 @@ class HabitRadarPlugin extends Plugin {
       if (!isHabitPath(file.path) && !isHabitPath(oldPath)) return;
       this._refreshDashboards();
       this._refreshProgressViews();
-      this._activeSubHabitEditor?.refreshTimeline();
       this._migrateCrossHabitChainReferences(oldPath, file.path).catch(error => {
         console.error('[HabitRadar] unable to update cross-habit chains after rename:', error);
         new Notice('Habit Radar: could not update cross-habit chain links after rename.');
@@ -2243,6 +2315,8 @@ class HabitRadarPlugin extends Plugin {
     this.registerInterval(window.setInterval(() => {
       this._refreshDashboards();
       this._refreshProgressViews();
+      this._refreshStatusBar();
+      this._refreshCooldownSettingLocks();
     }, 60000));
     this.registerInterval(window.setInterval(() => {
       this._runDailyPython().catch(error => console.error('[HabitRadar] daily Python script check failed:', error));
@@ -2301,6 +2375,7 @@ class HabitRadarPlugin extends Plugin {
 
   onunload() {
     this.achievements?.unload();
+    this.statusBarItem?.remove();
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_PROGRESS);
   }
@@ -2604,8 +2679,7 @@ class HabitRadarPlugin extends Plugin {
         : slots.findIndex(slot => slot.id === slotReference);
       const slot = slots[slotIndex];
       if (!slot) return [{ streak: 0 }];
-      const scheduledDays = habit.activeDays.filter(day => slot.days === 'all'
-        || (slot.days === 'weekdays' ? day !== 0 && day !== 6 : day === 0 || day === 6));
+      const scheduledDays = habit.activeDays.filter(day => slot.days.includes(day));
       const dates = this.runState.achievementEvidence.nonNegotiableDates[
         `${habit.file.path}::${slot.id}`
       ] || [];
@@ -2685,6 +2759,8 @@ class HabitRadarPlugin extends Plugin {
 
   // Re-render every open dashboard (e.g. after a headless widget check-in).
   _refreshDashboards() {
+    this._refreshCooldownSettingLocks();
+    this._refreshStatusBar();
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DASHBOARD)) {
       if (leaf.view instanceof HabitDashboardView && !leaf.view._animating) {
         leaf.view._render().catch(error => {
@@ -2699,6 +2775,52 @@ class HabitRadarPlugin extends Plugin {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_PROGRESS)) {
       if (leaf.view instanceof HabitProgressView) leaf.view.refresh();
     }
+  }
+
+  _refreshCooldownSettingLocks() {
+    const locked = isInCooldown(this.settings);
+    this.settingsTab?.cooldownTimeInputs?.forEach(input => {
+      input.disabled = locked;
+      input.setAttribute('aria-disabled', String(locked));
+    });
+  }
+
+  async _refreshStatusBar() {
+    if (!this.statusBarItem) return;
+    if (this._statusBarRefreshing) {
+      this._statusBarRefreshPending = true;
+      return;
+    }
+    this._statusBarRefreshing = true;
+    try {
+      await this.metadataReady;
+      const today = hrNow().format(DATE_FMT);
+      const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups, today);
+      const scheduled = habits.filter(habit => habit.todayActive);
+      const completed = scheduled.filter(habit => habit.doneToday).length;
+      const percentage = scheduled.length ? Math.round(completed / scheduled.length * 100) : 0;
+      this.statusBarItem.setText(`Habits ${completed}/${scheduled.length}`);
+      this.statusBarItem.setAttribute('aria-label', `Today's habit completion: ${completed} of ${scheduled.length} (${percentage}%)`);
+      this.statusBarItem.setAttribute('title', `Today's habit completion: ${completed} of ${scheduled.length} (${percentage}%)`);
+    } catch (error) {
+      console.error('[HabitRadar] status bar progress refresh failed:', error);
+      this.statusBarItem.setText('Habits —');
+      this.statusBarItem.setAttribute('title', 'Habit Radar could not load today’s completion progress.');
+    } finally {
+      this._statusBarRefreshing = false;
+      if (this._statusBarRefreshPending) {
+        this._statusBarRefreshPending = false;
+        this._refreshStatusBar();
+      }
+    }
+  }
+
+  _notifyCheckin(title, description) {
+    if (this.achievements) {
+      this.achievements.notify(title, description);
+      return;
+    }
+    new Notice(`${title}\n${description}`, 5000);
   }
 
   async _migrateCrossHabitChainReferences(oldPath, newPath) {
@@ -2754,7 +2876,6 @@ class HabitRadarPlugin extends Plugin {
       if (!ok) {
         new Notice(`Habit Radar: could not update cross-habit chain links in ${file.basename}.`);
       } else if (changed) {
-        this._activeSubHabitEditor?.refreshTimeline();
       }
     }
   }
@@ -2838,7 +2959,7 @@ class HabitRadarPlugin extends Plugin {
       const progress = finished ? '✓' : `${liveState.slotsDoneToday.length}/${h.timesPerDay}`;
       const milestone = reward.achievement ? ` · 🏅 ${reward.achievement}-day streak` : '';
       const levelUp = reward.leveledUp ? ` · Level up: Lv${liveState.monthlyLevel}` : '';
-      new Notice(`${h.icon} ${label}  +${earned.toFixed(1)} XP (${formatXPBreakdown(reward)})  ${progress}${milestone}${levelUp}`);
+      this._notifyCheckin(`${h.icon} ${label}`, `+${earned.toFixed(1)} XP (${formatXPBreakdown(reward)}) · ${progress}${milestone}${levelUp}`);
       return true;
     } finally {
       this._widgetGuard.delete(h.file.path);
@@ -2861,7 +2982,6 @@ class HabitRadarPlugin extends Plugin {
     });
     const modal = new AllHabitsEditorModal(this.app, this, files, () => {
       this._refreshDashboards();
-      modal.refreshTimeline();
     });
     this._activeSubHabitEditor = modal;
     modal.open();
@@ -2888,7 +3008,7 @@ class HabitRadarPlugin extends Plugin {
       id: row.id || createSlotId(),
       name: row.name.trim(),
       time: normalizeSlotTime(row.time),
-      ...(row.days && row.days !== 'all' ? { days: row.days } : {}),
+      ...(row.days.length < WEEK_DAYS.length ? { days: row.days } : {}),
       ...(row.actionType && row.actionType !== 'none' && row.actionValue
         ? { action: `${row.actionType}:${row.actionValue}` } : {}),
       ...(row.time.trim().toLowerCase() === 'chain' && row.dependsOn
@@ -3196,7 +3316,7 @@ class HabitRadarPlugin extends Plugin {
     new Notice(`⚠ Non-negotiables missed — ${wiped.toFixed(1)} monthly XP removed from ${moment(penaltyDate, DATE_FMT).format('MMM D')}.`);
   }
 
-  // Return schedule details for the settings timeline and stable keys for non-negotiables.
+  // Return stable slot keys and labels for non-negotiable and chain selectors.
   async listAllSubHabits() {
     const out = [];
     const files = this.app.vault.getMarkdownFiles()
@@ -3209,24 +3329,13 @@ class HabitRadarPlugin extends Plugin {
       const { slots } = parseSlots(fm, hrNow().format(DATE_FMT), true);
       slots.forEach((slot, i) => {
         const name = slot.name || `part ${i + 1}`;
-        const daysLabel = slot.days === 'all' ? 'Every day' : slot.days === 'weekdays' ? 'Weekdays' : 'Weekends';
-        const isTimed = slot.type === 'point' || slot.type === 'range';
-        const time = slot.type === 'point' || slot.type === 'range' ? slot.raw : slot.type;
-        const clockMinutes = value => {
-          if (!value || !/^\d{1,2}:\d{2}$/.test(value)) return null;
-          const [hours, minutes] = value.split(':').map(Number);
-          return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null;
-        };
-        const startMinute = slot.type === 'range'
-          ? clockMinutes(slot.startStr)
-          : slot.type === 'point' ? clockMinutes(slot.raw) : null;
-        const endMinute = slot.type === 'range'
-          ? clockMinutes(slot.endStr)
-          : startMinute == null ? null : Math.min(startMinute + 45, 24 * 60);
-        const invalidTime = isTimed
-          && (startMinute == null || endMinute == null || endMinute <= startMinute);
+        const scheduledDays = target.filter(day => slot.days.includes(day));
+        const daysLabel = scheduledDays.length === 7 ? 'Every day'
+          : scheduledDays.length === 5 && [1, 2, 3, 4, 5].every(day => scheduledDays.includes(day)) ? 'Weekdays'
+            : scheduledDays.length === 2 && [0, 6].every(day => scheduledDays.includes(day)) ? 'Weekends'
+              : scheduledDays.map(day => WEEK_DAY_LABELS[day]).join(', ') || 'No scheduled days';
         const previous = slots.slice(0, i).reverse().find(candidate =>
-          candidate.days === 'all' || candidate.days === slot.days);
+          candidate.days.some(day => slot.days.includes(day)));
         const title = String(fm.title || file.basename);
         const icon = String(fm.icon || '❓');
         out.push({
@@ -3237,18 +3346,8 @@ class HabitRadarPlugin extends Plugin {
           icon,
           name,
           daysLabel,
-          time,
-          isTimed,
-          isChain: slot.type === 'chain',
+          days: scheduledDays,
           dependsOn: slot.dependsOn || '',
-          chainAfterKey: slot.type === 'chain'
-            ? slot.dependsOn || (previous ? `${file.path}::${previous.id}` : '')
-            : '',
-          invalidTime,
-          days: target.filter(day => slot.days === 'all'
-            || (slot.days === 'weekdays' ? day !== 0 && day !== 6 : day === 0 || day === 6)),
-          startMinute,
-          endMinute,
         });
       });
     }
@@ -3266,6 +3365,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
+    this.cooldownTimeInputs = [];
     containerEl.createEl('h2', { text: 'Habit Radar Settings' });
     containerEl.createEl('h3', { text: 'Habit system' });
 
@@ -3280,16 +3380,25 @@ class HabitRadarSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
           this.plugin._refreshDashboards();
           this.plugin._refreshProgressViews();
-          this.plugin._activeSubHabitEditor?.refreshTimeline();
         }));
 
     new Setting(containerEl)
       .setName('Cooldown start')
       .setDesc('Start of the cooldown period, in 24-hour HH:MM format.')
-      .addText(text => text
-        .setPlaceholder('22:30')
+      .addText(text => {
+        const input = text.inputEl;
+        this.cooldownTimeInputs.push(input);
+        input.disabled = isInCooldown(this.plugin.settings);
+        input.setAttribute('aria-disabled', String(input.disabled));
+        text.setPlaceholder('22:30')
         .setValue(this.plugin.settings.cooldownStart)
         .onChange(async value => {
+          if (isInCooldown(this.plugin.settings)) {
+            input.value = this.plugin.settings.cooldownStart;
+            input.disabled = true;
+            new Notice('Habit Radar: cooldown times cannot be changed while cooldown is active.');
+            return;
+          }
           if (!isValidTime(value)) {
             new Notice('Habit Radar: enter a valid cooldown start time (HH:MM).');
             return;
@@ -3297,15 +3406,26 @@ class HabitRadarSettingTab extends PluginSettingTab {
           this.plugin.settings.cooldownStart = value;
           await this.plugin.saveSettings();
           this.plugin._refreshDashboards();
-        }));
+        });
+      });
 
     new Setting(containerEl)
       .setName('Cooldown end')
       .setDesc('End of the cooldown period, in 24-hour HH:MM format.')
-      .addText(text => text
-        .setPlaceholder('05:30')
+      .addText(text => {
+        const input = text.inputEl;
+        this.cooldownTimeInputs.push(input);
+        input.disabled = isInCooldown(this.plugin.settings);
+        input.setAttribute('aria-disabled', String(input.disabled));
+        text.setPlaceholder('05:30')
         .setValue(this.plugin.settings.cooldownEnd)
         .onChange(async value => {
+          if (isInCooldown(this.plugin.settings)) {
+            input.value = this.plugin.settings.cooldownEnd;
+            input.disabled = true;
+            new Notice('Habit Radar: cooldown times cannot be changed while cooldown is active.');
+            return;
+          }
           if (!isValidTime(value)) {
             new Notice('Habit Radar: enter a valid cooldown end time (HH:MM).');
             return;
@@ -3313,7 +3433,8 @@ class HabitRadarSettingTab extends PluginSettingTab {
           this.plugin.settings.cooldownEnd = value;
           await this.plugin.saveSettings();
           this.plugin._refreshDashboards();
-        }));
+        });
+      });
 
     containerEl.createEl('h3', { text: 'Water system' });
     new Setting(containerEl)
@@ -3684,8 +3805,8 @@ const ICON = {
 function hexA(h,a){const n=parseInt(h.slice(1),16);return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')';}
 
 const CSS = `
-.hra-wrap{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9999;width:360px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:16px;pointer-events:none}
-.hra-toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;color:var(--text-normal);background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.16),inset 0 0 0 1px var(--rc-glow);transform:translateY(-170%)}
+.hra-wrap{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9999;width:360px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;align-items:center;gap:10px;padding:env(safe-area-inset-top, 16px) 0 0;pointer-events:none}
+.hra-toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;color:var(--text-normal);background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.16),inset 0 0 0 1px var(--rc-glow);transform:translateY(-170%);box-sizing:border-box}
 .hra-toast.in{animation:hraIn .55s cubic-bezier(.2,1.35,.4,1) forwards}
 .hra-toast.out{animation:hraOut .35s ease-in forwards}
 @keyframes hraIn{from{transform:translateY(-170%);opacity:.2}to{transform:translateY(0);opacity:1}}
@@ -3695,6 +3816,7 @@ const CSS = `
 @keyframes hraSheen{from{left:-70%}to{left:140%}}
 .hra-ico{flex:0 0 auto;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--rc);box-shadow:0 3px 10px var(--rc-glow)}
 .hra-ico svg{width:24px;height:24px}
+.hra-ico-checkin{color:#fff;font-size:25px;font-weight:800}
 .hra-txt{min-width:0;flex:1}
 .hra-kicker{font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--rc);margin-bottom:2px}
 .hra-name{font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3937,6 +4059,34 @@ class Achievements {
 
   enqueue(a){ this.queue.push(a); if(!this.busy) this.next(); }
   next(){ const a=this.queue.shift(); if(!a){this.busy=false;return;} this.busy=true; this.toast(a); setTimeout(()=>this.next(),900); }
+
+  notify(title, description) {
+    const el = document.createElement('div');
+    el.className = 'hra-toast hra-toast-checkin in';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.setProperty('--rc', COL.common);
+    el.style.setProperty('--rc-glow', hexA(COL.common, .35));
+    const icon = document.createElement('div');
+    icon.className = 'hra-ico hra-ico-checkin';
+    icon.textContent = '✓';
+    const text = document.createElement('div');
+    text.className = 'hra-txt';
+    [['hra-kicker', 'Check-in saved'], ['hra-name', title], ['hra-desc', description]]
+      .forEach(([className, content]) => {
+        const line = document.createElement('div');
+        line.className = className;
+        line.textContent = content;
+        text.appendChild(line);
+      });
+    el.append(icon, text);
+    this.wrap.appendChild(el);
+    window.setTimeout(() => {
+      el.classList.remove('in');
+      el.classList.add('out');
+      window.setTimeout(() => el.remove(), 360);
+    }, 4200);
+  }
 
   toast(a){
     const col=COL[a.rarity], intensity=INT[a.rarity];
