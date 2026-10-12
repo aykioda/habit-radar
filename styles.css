@@ -481,7 +481,7 @@ body {
   min-height: 68px;
   padding: 8px 10px;
   border-radius: 11px;
-  background: transparent;
+  background: color-mix(in srgb, var(--hr-surface) 20%, transparent);
   border: 1px solid var(--hr-border);
   transition: background .15s, opacity .2s;
 }
@@ -597,7 +597,7 @@ body {
 
 /* ── Expanded card ──────────────────────────────────────────── */
 .habit-card {
-  background: transparent;
+  background: color-mix(in srgb, var(--hr-surface) 20%, transparent);
   border-radius: 16px;
   margin-bottom: 10px;
   overflow: hidden;
@@ -1240,18 +1240,6 @@ body {
   padding: 2px 6px;
 }
 .habit-subedit-del:disabled { opacity: .3; cursor: default; }
-.habit-subedit-order {
-  display: flex;
-  gap: 3px;
-}
-.habit-subedit-order button {
-  min-width: 27px;
-  min-height: 27px;
-  border: 1px solid var(--hr-border);
-  border-radius: 6px;
-  background: var(--background-primary);
-}
-.habit-subedit-order button:disabled { opacity: .35; }
 .habit-subedit-extra {
   margin-top: 3px;
   color: var(--hr-text-muted);
@@ -1555,7 +1543,7 @@ body {
 
 @media (hover: hover) and (pointer: fine) {
   .habit-compact-row:hover {
-    background: transparent;
+    background: color-mix(in srgb, var(--hr-surface-2) 20%, transparent);
   }
   .habit-compact-label:hover {
     color: var(--hr-accent);
@@ -1647,16 +1635,6 @@ body {
     min-width: 0;
     min-height: 42px;
     font-size: 16px;
-  }
-
-  .habit-subedit-order button {
-    min-width: 34px;
-    min-height: 34px;
-  }
-
-  .habit-subedit-order {
-    grid-column: 2;
-    grid-row: 2;
   }
 
   .habit-subedit-action .habit-subedit-actval {

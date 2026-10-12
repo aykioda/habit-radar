@@ -1289,7 +1289,7 @@ class HabitDashboardView extends ItemView {
     }
     const today = hrNow();
     const dow = today.day();
-    const scheduled = habits.filter(h => h.activeDays.includes(dow));
+    const scheduled = habits.filter(h => h.activeDays.includes(dow) && h.slots.length > 0);
     this._buildNonNegotiableSummary(scroll, habits);
     if (s.waterEnabled) this._buildWaterCard(scroll);
     if (isInCooldown(s)) {
@@ -2053,7 +2053,23 @@ class SubHabitEditor {
     const time = top.createEl('input', { cls: 'habit-subedit-time', attr: { type: 'text', placeholder: 'any / chain / 07:30 / 07:00-08:00' } });
     time.value = row.time;
 
-    const days = el.createEl('div', { cls: 'habit-subedit-days' });
+    const del = top.createEl('button', { cls: 'habit-subedit-del', text: '✕' });
+    del.disabled = this.rows.length <= 1; // keep at least one sub-habit
+    del.onclick = () => { if (this.rows.length > 1) { this.rows.splice(i, 1); this.render(); this.queueAutosave(); } };
+
+    const err = el.createEl('div', { cls: 'habit-subedit-err' });
+    time.oninput = () => {
+      row.time = time.value;
+      const msg = validateSlotTime(time.value);
+      err.setText(msg || '');
+      time.toggleClass('habit-subedit-invalid', !!msg);
+      chainRow.style.display = time.value.trim().toLowerCase() === 'chain' ? '' : 'none';
+      this.refreshValidity();
+      this.queueAutosave();
+    };
+    const options = el.createEl('details', { cls: 'habit-subedit-extra' });
+    options.createEl('summary', { text: 'Schedule, actions and chain' });
+    const days = options.createEl('div', { cls: 'habit-subedit-days' });
     const dayInputs = [];
     WEEK_DAYS.forEach(day => {
       const label = days.createEl('label', { cls: 'habit-subedit-day' });
@@ -2068,34 +2084,6 @@ class SubHabitEditor {
         this.queueAutosave();
       };
     });
-
-    const del = top.createEl('button', { cls: 'habit-subedit-del', text: '✕' });
-    del.disabled = this.rows.length <= 1; // keep at least one sub-habit
-    del.onclick = () => { if (this.rows.length > 1) { this.rows.splice(i, 1); this.render(); this.queueAutosave(); } };
-    const order = top.createEl('div', { cls: 'habit-subedit-order' });
-    const moveUp = order.createEl('button', { text: '↑' });
-    moveUp.setAttribute('type', 'button');
-    moveUp.setAttribute('aria-label', `Move ${row.name || `sub-habit ${i + 1}`} up`);
-    moveUp.disabled = i === 0;
-    moveUp.onclick = () => { this._moveRow(i, i - 1); this.queueAutosave(); };
-    const moveDown = order.createEl('button', { text: '↓' });
-    moveDown.setAttribute('type', 'button');
-    moveDown.setAttribute('aria-label', `Move ${row.name || `sub-habit ${i + 1}`} down`);
-    moveDown.disabled = i === this.rows.length - 1;
-    moveDown.onclick = () => { this._moveRow(i, i + 1); this.queueAutosave(); };
-
-    const err = el.createEl('div', { cls: 'habit-subedit-err' });
-    time.oninput = () => {
-      row.time = time.value;
-      const msg = validateSlotTime(time.value);
-      err.setText(msg || '');
-      time.toggleClass('habit-subedit-invalid', !!msg);
-      chainRow.style.display = time.value.trim().toLowerCase() === 'chain' ? '' : 'none';
-      this.refreshValidity();
-      this.queueAutosave();
-    };
-    const options = el.createEl('details', { cls: 'habit-subedit-extra' });
-    options.createEl('summary', { text: 'Actions and chain' });
     const chainRow = options.createEl('div', { cls: 'habit-subedit-chain' });
     chainRow.createEl('span', { text: 'Chain after' });
     const dependency = chainRow.createEl('select');
