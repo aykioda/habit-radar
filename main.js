@@ -3794,14 +3794,11 @@ function hexA(h,a){const n=parseInt(h.slice(1),16);return 'rgba('+(n>>16&255)+',
 
 const CSS = `
 .hra-wrap{position:fixed;top:max(env(safe-area-inset-top, 0px), 38px);left:50%;transform:translateX(-50%);z-index:9999;width:420px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;align-items:center;gap:10px;padding:0;pointer-events:none}
-.hra-toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;color:var(--text-normal);background:color-mix(in srgb, var(--background-secondary) 72%, transparent);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid color-mix(in srgb, var(--background-modifier-border) 72%, white 28%);border-radius:22px;box-shadow:0 16px 44px rgba(0,0,0,.3),0 3px 10px rgba(0,0,0,.12),inset 0 0 0 1px var(--rc-glow);transform:translateY(-140%) scale(.94);box-sizing:border-box}
+.hra-toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;color:var(--text-normal);background:color-mix(in srgb, var(--background-secondary) 72%, transparent);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid color-mix(in srgb, var(--background-modifier-border) 72%, white 28%);border-radius:30px;box-shadow:0 16px 44px rgba(0,0,0,.3),0 3px 10px rgba(0,0,0,.12),inset 0 0 0 1px var(--rc-glow);transform:translateY(-140%) scale(.94);box-sizing:border-box}
 .hra-toast.in{animation:hraIn .62s cubic-bezier(.18,1.22,.32,1) forwards}
 .hra-toast.out{animation:hraOut .38s cubic-bezier(.4,0,.8,.2) forwards}
 @keyframes hraIn{0%{transform:translateY(-140%) scale(.94);opacity:0}72%{transform:translateY(5px) scale(1.01);opacity:1}100%{transform:translateY(0) scale(1);opacity:1}}
 @keyframes hraOut{to{transform:translateY(-35%) scale(.97);opacity:0}}
-.hra-toast::after{content:"";position:absolute;top:0;left:-70%;width:50%;height:100%;pointer-events:none;background:linear-gradient(105deg,transparent,rgba(255,255,255,.18),transparent);transform:skewX(-18deg)}
-.hra-toast.in::after{animation:hraSheen 1s ease-in .35s}
-@keyframes hraSheen{from{left:-70%}to{left:140%}}
 .hra-ico{flex:0 0 auto;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--rc);box-shadow:0 3px 10px var(--rc-glow)}
 .hra-ico svg{width:24px;height:24px}
 .hra-ico-checkin{color:#fff;font-size:25px;font-weight:800}
