@@ -45,8 +45,7 @@ const DEFAULT_SETTINGS = {
   revisionEnabled: false,
   revisionScoredProperty: 'marksScored',
   revisionCompletedProperty: 'marksCompleted',
-  revisionScoredIncrement: 1,
-  revisionCompletedIncrement: 1,
+  revisionErrorLogPath: 'subjects/{subjectName}/error log.md',
   // Selected sub-habits whose incomplete state can remove that day's XP.
   nonNegotiables: [],
   flexModeActive: false,
@@ -1526,7 +1525,6 @@ class HabitDashboardView extends ItemView {
   }
 
   _buildRevisionCard(container) {
-    const settings = this.plugin.settings;
     const revision = this.plugin._revisionStatus();
     const percentage = revision.completed ? revision.scored / revision.completed * 100 : 0;
     const tracker = container.createEl('section', { cls: 'hr-water-card hr-revision-card' });
@@ -1535,23 +1533,15 @@ class HabitDashboardView extends ItemView {
     heading.setAttribute('aria-label', 'Revision score tracker');
     heading.createEl('strong', { text: `${revision.scored}/${revision.completed} marks` });
     heading.createEl('span', { text: `${percentage.toFixed(0)}% · ×${revision.mult.toFixed(2)}` });
-    const content = tracker.createEl('div', { cls: 'hr-water-content hr-revision-content' });
+    const progressRow = tracker.createEl('div', { cls: 'hr-revision-progress-row' });
+    const content = progressRow.createEl('div', { cls: 'hr-water-content hr-revision-content' });
     content.createEl('div', { cls: 'hr-widget-progress' })
       .createEl('div', { attr: { style: `width:${Math.min(percentage, 100).toFixed(1)}%` } });
-    const scored = tracker.createEl('button', {
-      cls: 'hr-water-add hr-revision-add',
-      text: `+${settings.revisionScoredIncrement} scored`,
-    });
-    scored.setAttribute('type', 'button');
-    scored.setAttribute('aria-label', `Add ${settings.revisionScoredIncrement} marks scored`);
-    scored.onclick = () => this.plugin._addRevisionMarks('scored');
-    const completed = tracker.createEl('button', {
-      cls: 'hr-water-add hr-revision-add',
-      text: `+${settings.revisionCompletedIncrement} completed`,
-    });
-    completed.setAttribute('type', 'button');
-    completed.setAttribute('aria-label', `Add ${settings.revisionCompletedIncrement} marks completed`);
-    completed.onclick = () => this.plugin._addRevisionMarks('completed');
+    const add = progressRow.createEl('button', { cls: 'hr-water-add hr-revision-add', text: '+' });
+    add.setAttribute('type', 'button');
+    add.setAttribute('aria-label', 'Add revision score');
+    add.setAttribute('title', 'Add revision score');
+    add.onclick = () => this.plugin._openRevisionScoreModal();
   }
 
   // Static card used for due slots and on iOS, where hover is unavailable.
@@ -1941,6 +1931,233 @@ class CommandSuggestModal extends FuzzySuggestModal {
   getItems() { return this.app.commands.listCommands(); }
   getItemText(command) { return command.name; }
   onChooseItem(command) { this.onPick(command); }
+}
+
+class RevisionScoreModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.errorRows = [];
+  }
+  onOpen() {
+    this.modalEl.addClass('hr-revision-score-modal');
+    this.contentEl.createEl('h2', { text: 'Add revision score' });
+    this.contentEl.createEl('p', {
+      text: 'Enter the marks scored and the total marks for this revision session.',
+      cls: 'setting-item-description',
+    });
+
+    const scores = this.contentEl.createEl('div', { cls: 'hr-revision-score-fields' });
+    const scoredField = scores.createEl('label', { text: 'Marks scored' });
+    this.scoredInput = scoredField.createEl('input', { attr: { type: 'number', min: '0', step: '1', placeholder: 'e.g. 8' } });
+    this.scoredInput.setAttribute('aria-label', 'Marks scored');
+    const completedField = scores.createEl('label', { text: 'Total marks' });
+    this.completedInput = completedField.createEl('input', { attr: { type: 'number', min: '1', step: '1', placeholder: 'e.g. 10' } });
+    this.completedInput.setAttribute('aria-label', 'Marks completed');
+
+    this.errorSection = this.contentEl.createEl('section', { cls: 'hr-revision-error-section' });
+    this.errorSection.createEl('h3', { text: 'Log mistakes' });
+    this.errorSection.createEl('p', {
+      text: 'Add the topic, mistake type, and what to remember. You can add multiple entries here.',
+      cls: 'setting-item-description',
+    });
+    const logPathField = this.errorSection.createEl('label', { text: 'Error log path template' });
+    this.errorLogPathInput = logPathField.createEl('input', {
+      attr: {
+        type: 'text',
+        value: this.plugin.settings.revisionErrorLogPath,
+        placeholder: 'subjects/{subjectName}/error log.md',
+      },
+    });
+    this.errorLogPathInput.setAttribute('aria-label', 'Error log path template');
+    this.errorLogPathInput.addEventListener('input', () => this._refreshErrorSuggestions());
+    this.errorRowsEl = this.errorSection.createEl('div', { cls: 'hr-revision-error-rows' });
+    this.addErrorButton = this.errorSection.createEl('button', { text: 'Add another mistake' });
+    this.addErrorButton.setAttribute('type', 'button');
+    this.addErrorButton.addEventListener('click', () => this._addErrorRow());
+
+    this.statusEl = this.contentEl.createEl('div', { cls: 'hr-revision-score-status' });
+    this.actions = this.contentEl.createEl('div', { cls: 'modal-button-container' });
+    this.saveButton = this.actions.createEl('button', { text: 'Save score' });
+    this.saveButton.addClass('mod-cta');
+    this.saveButton.addEventListener('click', () => this._submit());
+    const cancel = this.actions.createEl('button', { text: 'Cancel' });
+    cancel.addEventListener('click', () => this.close());
+
+    this.scoredInput.addEventListener('input', () => this._updateErrorVisibility());
+    this.completedInput.addEventListener('input', () => this._updateErrorVisibility());
+    this._addErrorRow();
+    this._updateErrorVisibility();
+    this.scoredInput.focus();
+  }
+  _subjectRoot(path = this.errorLogPathInput.value) {
+    const parts = String(path || '').trim().replace(/^\/+/, '').split('/');
+    const subjectIndex = parts.findIndex(part => part.includes('{subjectName}'));
+    return subjectIndex < 0 ? parts.slice(0, -1).join('/') : parts.slice(0, subjectIndex).join('/');
+  }
+  _topicsForSubject(subject, path = this.errorLogPathInput.value) {
+    const root = this._subjectRoot(path);
+    const template = String(path).trim().replace(/^\/+/, '');
+    const hasSubjectPlaceholder = template.includes('{subjectName}');
+    const subjectFolder = hasSubjectPlaceholder ? [root, subject].filter(Boolean).join('/') : root;
+    const folder = `${subjectFolder}/notes`;
+    return this.app.vault.getMarkdownFiles()
+      .filter(file => file.path.slice(0, file.path.lastIndexOf('/')) === folder)
+      .map(file => file.basename)
+      .sort((a, b) => a.localeCompare(b));
+  }
+  _subjectsForPath(path = this.errorLogPathInput.value) {
+    const root = this._subjectRoot(path);
+    if (!String(path).includes('{subjectName}')) {
+      return [root.split('/').pop() || 'General'];
+    }
+    const prefix = root ? `${root}/` : '';
+    return [...new Set(this.app.vault.getMarkdownFiles()
+      .filter(file => file.path.startsWith(prefix))
+      .map(file => {
+        const relative = file.path.slice(prefix.length);
+        return relative.includes('/') ? relative.split('/')[0] : '';
+      })
+      .filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  }
+  _updateErrorVisibility() {
+    const scored = Number(this.scoredInput.value);
+    const completed = Number(this.completedInput.value);
+    this.errorSection.classList.toggle('is-visible',
+      Number.isFinite(scored) && Number.isFinite(completed) && completed > scored);
+  }
+  _addErrorRow() {
+    const rowEl = this.errorRowsEl.createEl('div', { cls: 'hr-revision-error-row' });
+    const subject = rowEl.createEl('select', { attr: { 'aria-label': 'Subject' } });
+    const otherSubject = rowEl.createEl('input', {
+      attr: { type: 'text', placeholder: 'Enter subject folder name' },
+    });
+    otherSubject.setAttribute('aria-label', 'Custom subject folder');
+    otherSubject.addClass('hr-revision-other-subject');
+    const topicListId = `hr-revision-topics-${Date.now()}-${this.errorRows.length}`;
+    const topicList = rowEl.createEl('datalist', { attr: { id: topicListId } });
+    const topic = rowEl.createEl('input', {
+      attr: { type: 'text', list: topicListId, placeholder: 'Topic (choose or type)' },
+    });
+    topic.setAttribute('aria-label', 'Error topic');
+    const subjectValue = () => subject.value === '__other__'
+      ? otherSubject.value.trim()
+      : subject.value;
+    const refreshTopics = () => {
+      topicList.empty();
+      this._topicsForSubject(subjectValue()).forEach(name =>
+        topicList.createEl('option', { attr: { value: name } }));
+    };
+    subject.addEventListener('change', () => {
+      otherSubject.classList.toggle('is-visible', subject.value === '__other__');
+      refreshTopics();
+    });
+    otherSubject.addEventListener('input', refreshTopics);
+    const type = rowEl.createEl('select', { attr: { 'aria-label': 'Mistake type' } });
+    [
+      ['knowledge', 'Knowledge'],
+      ['wrong term', 'Wrong term'],
+      ['method error', 'Method error'],
+      ['misread', 'Misread'],
+      ['timing', 'Timing'],
+    ].forEach(([value, label]) => type.createEl('option', { attr: { value }, text: label }));
+    const fix = rowEl.createEl('textarea', { attr: { rows: '2', placeholder: 'What did you get wrong, and what is the correction?' } });
+    fix.setAttribute('aria-label', 'Mistake and correction');
+    const remove = rowEl.createEl('button', { text: 'Remove' });
+    remove.setAttribute('type', 'button');
+    remove.addEventListener('click', () => {
+      if (this.errorRows.length <= 1) return;
+      this.errorRows = this.errorRows.filter(row => row.element !== rowEl);
+      rowEl.remove();
+    });
+    this.errorRows.push({ element: rowEl, subject, otherSubject, subjectValue, topic, topicList, type, fix });
+    this._refreshSubjectOptions(this.errorRows[this.errorRows.length - 1]);
+  }
+  _refreshSubjectOptions(row) {
+    const current = row.subject.value;
+    row.subject.empty();
+    row.subject.createEl('option', { attr: { value: '' }, text: 'Choose subject' });
+    const subjects = this._subjectsForPath();
+    subjects.forEach(subject => row.subject.createEl('option', { attr: { value: subject }, text: subject }));
+    row.subject.createEl('option', { attr: { value: '__other__' }, text: 'Other…' });
+    if (subjects.includes(current)) row.subject.value = current;
+    else if (current && current !== '__other__') {
+      row.subject.value = '__other__';
+      row.otherSubject.value = current;
+    }
+    row.otherSubject.classList.toggle('is-visible', row.subject.value === '__other__');
+    this._refreshTopics(row);
+  }
+  _refreshTopics(row) {
+    row.topicList.empty();
+    this._topicsForSubject(row.subjectValue()).forEach(topic =>
+      row.topicList.createEl('option', { attr: { value: topic } }));
+  }
+  _refreshErrorSuggestions() {
+    this.errorRows.forEach(row => this._refreshSubjectOptions(row));
+  }
+  _readErrors() {
+    return this.errorRows.map(row => ({
+      subject: row.subjectValue(),
+      topic: row.topic.value.trim(),
+      type: row.type.value,
+      fix: row.fix.value.trim(),
+    }));
+  }
+  async _submit() {
+    const scored = Number(this.scoredInput.value);
+    const completed = Number(this.completedInput.value);
+    if (!Number.isSafeInteger(scored) || scored < 0
+      || !Number.isSafeInteger(completed) || completed <= 0) {
+      this.statusEl.setText('Enter whole-number marks; completed marks must be greater than zero.');
+      return;
+    }
+    if (scored > completed) {
+      this.statusEl.setText('Marks scored cannot exceed marks completed.');
+      return;
+    }
+    const errors = scored < completed ? this._readErrors() : [];
+    if (scored < completed && (!errors.length || errors.some(error => !error.subject || !error.topic || !error.fix))) {
+      this.statusEl.setText('For an incomplete score, complete the subject, topic, and mistake/correction for each error entry.');
+      this.errorSection.addClass('is-visible');
+      return;
+    }
+    this.actions.querySelectorAll('button').forEach(button => { button.disabled = true; });
+    this.statusEl.setText(this.errorsSaved ? 'Saving score…' : 'Saving error log and score…');
+    let result;
+    try {
+      result = await this.plugin._saveRevisionScore({
+        scored, completed, errors, errorLogPath: this.errorLogPathInput.value,
+        skipScore: Boolean(this.scoreSaved),
+        skipErrors: Boolean(this.errorsSaved),
+      });
+    } catch (error) {
+      console.error('[HabitRadar] unable to save revision score:', error);
+      this.statusEl.setText('Could not save the revision score. Check the console for details.');
+      this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
+      return;
+    }
+    if (result.scoreSaved) this.scoreSaved = true;
+    if (result.errorsSaved) {
+      this.errorsSaved = true;
+      this.scoredInput.disabled = true;
+      this.completedInput.disabled = true;
+      this.errorSection.querySelectorAll('input, select, textarea, button')
+        .forEach(element => { element.disabled = true; });
+    }
+    if (result.scoreSaved) {
+      this.scoredInput.disabled = true;
+      this.completedInput.disabled = true;
+    }
+    if (result.errorsSaved && result.scoreSaved) this.close();
+    else {
+      this.statusEl.setText(result.errorsSaved
+        ? 'Errors are saved, but the score was not. Retry to save the score without duplicating log entries.'
+        : 'Neither the score nor its errors were fully saved. Correct the issue and retry.');
+      this.saveButton.textContent = result.errorsSaved ? 'Retry score' : 'Retry save';
+      this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
+    }
+  }
 }
 
 // Edit each habit in its own collapsible section.
@@ -2405,6 +2622,11 @@ class HabitRadarPlugin extends Plugin {
       name: 'Add water',
       callback: () => this._addWater(),
     });
+    this.addCommand({
+      id: 'add-revision-score',
+      name: 'Add revision score',
+      callback: () => this._openRevisionScoreModal(),
+    });
     this.registerObsidianProtocolHandler('habit-radar', async params => {
       if (!params.habit) {
         new Notice('Habit Radar: protocol URL requires a habit parameter.');
@@ -2429,10 +2651,15 @@ class HabitRadarPlugin extends Plugin {
     // Old data.json was the settings object directly; detect that flat shape.
     const isLegacyFlat = raw.settings === undefined && raw.backups === undefined;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, isLegacyFlat ? raw : (raw.settings ?? {}));
+    if (this.settings.revisionErrorLogPath === 'subjects/physics/error log.md') {
+      this.settings.revisionErrorLogPath = DEFAULT_SETTINGS.revisionErrorLogPath;
+    }
     delete this.settings.tzOffset;
     delete this.settings.flexStart;
     delete this.settings.flexEnd;
     delete this.settings.showSubHabitTimeline;
+    delete this.settings.revisionScoredIncrement;
+    delete this.settings.revisionCompletedIncrement;
     this.settings.flexModeActive = this.settings.flexModeActive === true;
     this.settings.nonNegotiables = [...new Set(
       (Array.isArray(this.settings.nonNegotiables) ? this.settings.nonNegotiables : [])
@@ -3191,89 +3418,202 @@ class HabitRadarPlugin extends Plugin {
     this._refreshDashboards();
     new Notice(`💧 Water: ${total} ml today (+${increment} ml)`);
   }
-  async _addRevisionMarks(kind) {
-    const settings = this.settings;
-    const scoredProperty = String(settings.revisionScoredProperty || '').trim();
-    const completedProperty = String(settings.revisionCompletedProperty || '').trim();
-    const property = kind === 'scored' ? scoredProperty : completedProperty;
-    const increment = Number(kind === 'scored'
-      ? settings.revisionScoredIncrement
-      : settings.revisionCompletedIncrement);
+  _openRevisionScoreModal() { new RevisionScoreModal(this.app, this).open(); }
+  async _saveRevisionScore({
+    scored: score, completed: possible, errors, errorLogPath,
+    skipScore = false, skipErrors = false,
+  }) {
+    if (!Number.isSafeInteger(score) || score < 0
+      || !Number.isSafeInteger(possible) || possible <= 0 || score > possible
+      || !Array.isArray(errors)
+      || errors.some(error => !error || !String(error.subject || '').trim()
+        || !String(error.topic || '').trim() || !String(error.fix || '').trim())) {
+      new Notice('Habit Radar: enter a valid score where scored marks do not exceed completed marks.');
+      return { scoreSaved: false, errorsSaved: false };
+    }
+    let errorsSaved = !errors.length || skipErrors;
+    const scoredProperty = String(this.settings.revisionScoredProperty || '').trim();
+    const completedProperty = String(this.settings.revisionCompletedProperty || '').trim();
     if (!/^[A-Za-z_][\w-]*$/.test(scoredProperty)
       || !/^[A-Za-z_][\w-]*$/.test(completedProperty)
       || scoredProperty === completedProperty) {
       new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
-      return;
-    }
-    if (!Number.isFinite(increment) || increment <= 0) {
-      new Notice('Habit Radar: revision mark increments must be positive numbers.');
-      return;
+      return { scoreSaved: false, errorsSaved: false };
     }
 
-    const path = this._dailyNotePath();
-    let file = this.app.vault.getAbstractFileByPath(path);
-    if (!file) {
-      const folder = path.split('/').slice(0, -1).join('/');
-      if (folder) {
-        let partial = '';
-        for (const segment of folder.split('/')) {
-          partial = partial ? `${partial}/${segment}` : segment;
-          if (!this.app.vault.getAbstractFileByPath(partial)) {
-            try { await this.app.vault.createFolder(partial); }
-            catch (err) {
-              if (!this.app.vault.getAbstractFileByPath(partial)) {
-                console.error(`[HabitRadar] unable to create daily note folder ${partial}:`, err);
-                new Notice(`Habit Radar: could not create folder ${partial}.`);
-                return;
+    if (errors.length && !skipErrors) {
+      const logTemplate = String(errorLogPath || this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
+      const subjectPlaceholder = '{subjectName}';
+      if (!logTemplate || logTemplate.split('/').includes('..')
+        || (logTemplate.includes(subjectPlaceholder) && logTemplate.split(subjectPlaceholder).length !== 2)) {
+        new Notice('Habit Radar: set a valid vault-relative revision error-log path template.');
+        return { scoreSaved: false, errorsSaved: false };
+      }
+      const errorLogs = new Map();
+      for (const error of errors) {
+        const subject = String(error.subject).trim();
+        if (subject === '.' || subject === '..' || /[\\/]/.test(subject)) {
+          new Notice('Habit Radar: choose a valid subject folder for each error.');
+          return { scoreSaved: false, errorsSaved: false };
+        }
+        const logPath = logTemplate.includes(subjectPlaceholder)
+          ? logTemplate.replace(subjectPlaceholder, subject)
+          : logTemplate;
+        if (logPath.split('/').includes('..')) {
+          new Notice('Habit Radar: the resolved error-log path must stay inside the vault.');
+          return { scoreSaved: false, errorsSaved: false };
+        }
+        const logFile = this.app.vault.getAbstractFileByPath(logPath);
+        if (!(logFile instanceof TFile)) {
+          new Notice(`Habit Radar: revision error log not found for ${subject}: ${logPath}`);
+          return { scoreSaved: false, errorsSaved: false };
+        }
+        if (!errorLogs.has(logPath)) errorLogs.set(logPath, { file: logFile, errors: [] });
+        errorLogs.get(logPath).errors.push(error);
+      }
+      const date = hrNow().format(DATE_FMT);
+      const cell = value => String(value).replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+      try {
+        for (const group of errorLogs.values()) {
+          const currentContent = await this.app.vault.read(group.file);
+          if (!this._hasRevisionErrorTable(currentContent)) {
+            new Notice(`Habit Radar: error log needs a date/topic/type/fix table: ${group.file.path}`);
+            return { scoreSaved: false, errorsSaved: false };
+          }
+        }
+        for (const group of errorLogs.values()) {
+          let invalidTable = false;
+          await this.app.vault.process(group.file, content => {
+            if (!this._hasRevisionErrorTable(content)) {
+              invalidTable = true;
+              return content;
+            }
+            const existingRows = new Map();
+            content.split(/\r?\n/).forEach(line => {
+              existingRows.set(line, (existingRows.get(line) || 0) + 1);
+            });
+            const rows = group.errors.map((error, index) =>
+              `| ${index ? '' : date} | [[${cell(error.topic)}]] | ${cell(error.type)} | ${cell(error.fix)} |`)
+              .filter(row => {
+                const occurrences = existingRows.get(row) || 0;
+                if (!occurrences) return true;
+                existingRows.set(row, occurrences - 1);
+                return false;
+              });
+            if (!rows.length) return content;
+            const buttonIndex = content.indexOf('```button');
+            const tableEnd = content.slice(0, buttonIndex < 0 ? content.length : buttonIndex).trimEnd().length;
+            return `${content.slice(0, tableEnd)}\n${rows.join('\n')}${content.slice(tableEnd)}`;
+          });
+          if (invalidTable) throw new Error(`Revision error table changed before append: ${group.file.path}`);
+        }
+      } catch (error) {
+        console.error('[HabitRadar] unable to append revision errors:', error);
+        new Notice('Habit Radar: errors could not be added to the revision log. The score was not saved; correct the log and retry.');
+        return { scoreSaved: false, errorsSaved: false };
+      }
+      errorsSaved = true;
+      const configuredPath = String(this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
+      if (configuredPath !== logTemplate) {
+        const previousPath = this.settings.revisionErrorLogPath;
+        this.settings.revisionErrorLogPath = logTemplate;
+        try { await this.saveSettings(); }
+        catch (error) {
+          this.settings.revisionErrorLogPath = previousPath;
+          console.error('[HabitRadar] unable to save revision error-log path:', error);
+          new Notice('Habit Radar: errors were logged, but the updated error-log path could not be saved in settings.');
+        }
+      }
+    }
+
+    if (!skipScore) {
+      const path = this._dailyNotePath();
+      let file = this.app.vault.getAbstractFileByPath(path);
+      if (!file) {
+        const folder = path.split('/').slice(0, -1).join('/');
+        if (folder) {
+          let partial = '';
+          for (const segment of folder.split('/')) {
+            partial = partial ? `${partial}/${segment}` : segment;
+            if (!this.app.vault.getAbstractFileByPath(partial)) {
+              try { await this.app.vault.createFolder(partial); }
+              catch (err) {
+                if (!this.app.vault.getAbstractFileByPath(partial)) {
+                  console.error(`[HabitRadar] unable to create daily note folder ${partial}:`, err);
+                  new Notice(`Habit Radar: could not create folder ${partial}.`);
+                  return { scoreSaved: false, errorsSaved };
+                }
               }
             }
           }
         }
+        try {
+          file = await this.app.vault.create(path, `---\n${scoredProperty}: 0\n${completedProperty}: 0\n---\n`);
+        } catch (err) {
+          console.error(`[HabitRadar] unable to create daily note ${path}:`, err);
+          new Notice(`Habit Radar: could not create daily note ${path}.`);
+          return { scoreSaved: false, errorsSaved };
+        }
       }
-      try {
-        file = await this.app.vault.create(path, `---\n${scoredProperty}: 0\n${completedProperty}: 0\n---\n`);
-      } catch (err) {
-        console.error(`[HabitRadar] unable to create daily note ${path}:`, err);
-        new Notice(`Habit Radar: could not create daily note ${path}.`);
-        return;
+      if (!(file instanceof TFile)) {
+        new Notice(`Habit Radar: daily note path is not a file: ${path}`);
+        return { scoreSaved: false, errorsSaved };
       }
-    }
-    if (!(file instanceof TFile)) {
-      new Notice(`Habit Radar: daily note path is not a file: ${path}`);
-      return;
-    }
 
-    let invalidValue = false;
-    let scored = 0;
-    let completed = 0;
-    const ok = await safeProcessFrontMatter(this.app, file, fm => {
-      const currentScored = fm[scoredProperty] == null ? 0 : Number(fm[scoredProperty]);
-      const currentCompleted = fm[completedProperty] == null ? 0 : Number(fm[completedProperty]);
-      if (!Number.isFinite(currentScored) || currentScored < 0
-        || !Number.isFinite(currentCompleted) || currentCompleted < 0) {
-        invalidValue = true;
-        return;
+      let invalidValue = false;
+      let overScored = false;
+      let savedScored = 0;
+      let savedCompleted = 0;
+      const ok = await safeProcessFrontMatter(this.app, file, fm => {
+        const currentScored = fm[scoredProperty] == null ? 0 : Number(fm[scoredProperty]);
+        const currentCompleted = fm[completedProperty] == null ? 0 : Number(fm[completedProperty]);
+        if (!Number.isFinite(currentScored) || currentScored < 0
+          || !Number.isFinite(currentCompleted) || currentCompleted < 0) {
+          invalidValue = true;
+          return;
+        }
+        if (currentScored > currentCompleted) {
+          overScored = true;
+          return;
+        }
+        savedScored = currentScored + score;
+        savedCompleted = currentCompleted + possible;
+        if (!Number.isFinite(savedScored) || !Number.isFinite(savedCompleted)
+          || savedScored > savedCompleted) {
+          overScored = true;
+          return;
+        }
+        fm[scoredProperty] = savedScored;
+        fm[completedProperty] = savedCompleted;
+      });
+      if (!ok) {
+        new Notice('Habit Radar: could not update revision marks in today’s note.');
+        return { scoreSaved: false, errorsSaved };
       }
-      scored = currentScored + (kind === 'scored' ? increment : 0);
-      completed = currentCompleted + (kind === 'completed' ? increment : 0);
-      fm[scoredProperty] = scored;
-      fm[completedProperty] = completed;
-    });
-    if (!ok) {
-      new Notice('Habit Radar: could not update revision marks in today’s note.');
-      return;
+      if (invalidValue) {
+        new Notice('Habit Radar: revision mark values in today’s note must be valid non-negative numbers.');
+        return { scoreSaved: false, errorsSaved };
+      }
+      if (overScored) {
+        new Notice('Habit Radar: daily scored marks cannot exceed daily completed marks.');
+        return { scoreSaved: false, errorsSaved };
+      }
+      this._revisionOverride = {
+        path, scoredProperty, completedProperty, scored: savedScored, completed: savedCompleted,
+      };
+      this._refreshDashboards();
     }
-    if (invalidValue) {
-      new Notice('Habit Radar: revision mark values in today’s note must be valid non-negative numbers.');
-      return;
-    }
-    this._revisionOverride = { path, scoredProperty, completedProperty, scored, completed };
+    const revision = this._revisionStatus();
     this._refreshDashboards();
-    new Notice(`📝 Revision: ${scored}/${completed} marks today`);
+    new Notice(`📝 Revision: ${revision.scored}/${revision.completed} marks today`);
+    return { scoreSaved: true, errorsSaved };
+  }
+  _hasRevisionErrorTable(content) {
+    return content.split(/\r?\n/).some(line =>
+      line.split('|').map(value => value.trim().toLowerCase()).join(',') === ',date,topic,type,fix,');
   }
   _revisionStatus() {
     const settings = this.settings;
-    if (!settings.revisionEnabled) return { active: false, scored: 0, completed: 0, mult: 1, invalid: false };
     const scoredProperty = String(settings.revisionScoredProperty || '').trim();
     const completedProperty = String(settings.revisionCompletedProperty || '').trim();
     if (!/^[A-Za-z_][\w-]*$/.test(scoredProperty)
@@ -3312,9 +3652,20 @@ class HabitRadarPlugin extends Plugin {
       }
     }
     const mult = completed > 0 ? 1 + scored / completed : 1;
-    return { active: mult > 1, scored, completed, mult, invalid };
+    if (completed > 0 && scored > completed) {
+      invalid = true;
+      const warningKey = `${path}:${scoredProperty}:${completedProperty}:score-exceeds-total`;
+      this._invalidRevisionWarnings ??= new Set();
+      if (!this._invalidRevisionWarnings.has(warningKey)) {
+        this._invalidRevisionWarnings.add(warningKey);
+        new Notice('Habit Radar: daily revision marks scored exceed marks completed; the score bonus is disabled until corrected.');
+      }
+    }
+    return { active: mult > 1 && !invalid, scored, completed, mult: invalid ? 1 : mult, invalid };
   }
-  _revisionMultiplier() { return this._revisionStatus().mult; }
+  _revisionMultiplier() {
+    return this.settings.revisionEnabled ? this._revisionStatus().mult : 1;
+  }
   // { active, value, mult } — read today's daily note's water property.
   // mult scales continuously with water/waterScale (e.g. 1000ml = +100%),
   // capped at waterCapMult so a typo can't blow up the multiplier.
@@ -3706,8 +4057,22 @@ class HabitRadarSettingTab extends PluginSettingTab {
           this.plugin._refreshDashboards();
         }));
 
-    this.addNumberSetting(containerEl, 'Marks scored per button press', 'Amount added by the scored button on the dashboard.', 'revisionScoredIncrement', 0.01);
-    this.addNumberSetting(containerEl, 'Marks completed per button press', 'Amount added by the completed button on the dashboard.', 'revisionCompletedIncrement', 0.01);
+    new Setting(containerEl)
+      .setName('Revision error log path')
+      .setDesc('Vault-relative Markdown path or template. Use {subjectName} to write errors to each subject’s own log; topic suggestions come from subjects/{subjectName}/notes.')
+      .addText(text => text
+        .setPlaceholder('subjects/{subjectName}/error log.md')
+        .setValue(this.plugin.settings.revisionErrorLogPath)
+        .onChange(async value => {
+          const path = value.trim().replace(/^\/+/, '');
+          if (path.split('/').includes('..')
+            || (path.includes('{subjectName}') && path.split('{subjectName}').length !== 2)) {
+            new Notice('Habit Radar: revision error-log path must stay inside the vault.');
+            return;
+          }
+          this.plugin.settings.revisionErrorLogPath = path || DEFAULT_SETTINGS.revisionErrorLogPath;
+          await this.plugin.saveSettings();
+        }));
 
     containerEl.createEl('h3', { text: 'Automation system' });
     new Setting(containerEl)

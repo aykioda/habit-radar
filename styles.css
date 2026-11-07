@@ -290,13 +290,9 @@ body {
   cursor: pointer;
 }
 
-.hr-revision-content {
-  min-width: 36px;
-}
-
 .hr-revision-card {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 6px 8px;
 }
 
@@ -306,27 +302,117 @@ body {
 }
 
 .hr-revision-card > .hr-widget-heading,
-.hr-revision-card > .hr-revision-content {
-  grid-column: 2 / 4;
-}
-
-.hr-revision-card > .hr-revision-add {
-  width: 100%;
-}
-
-.hr-revision-card > .hr-revision-add:nth-of-type(1) {
+.hr-revision-card > .hr-revision-progress-row {
   grid-column: 2;
-  grid-row: 3;
 }
 
-.hr-revision-card > .hr-revision-add:nth-of-type(2) {
-  grid-column: 3;
-  grid-row: 3;
+.hr-revision-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.hr-revision-content {
+  flex: 1 1 auto;
+  min-width: 36px;
 }
 
 .hr-revision-add {
-  padding-inline: 5px;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
   white-space: nowrap;
+}
+
+.hr-revision-score-modal {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.hr-revision-score-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.hr-revision-score-fields label {
+  display: grid;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.hr-revision-error-section > label {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.hr-revision-score-fields input,
+.hr-revision-error-section > label input,
+.hr-revision-error-row input,
+.hr-revision-error-row select,
+.hr-revision-error-row textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+
+.hr-revision-error-section {
+  display: none;
+  margin-top: 12px;
+}
+
+.hr-revision-error-section.is-visible {
+  display: block;
+}
+
+.hr-revision-error-section h3 {
+  margin-bottom: 4px;
+}
+
+.hr-revision-error-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(95px, 125px) auto;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+}
+
+.hr-revision-error-row textarea {
+  grid-column: 1 / 5;
+  resize: vertical;
+}
+
+.hr-revision-other-subject {
+  display: none;
+}
+
+.hr-revision-other-subject.is-visible {
+  display: block;
+}
+
+.hr-revision-error-row button {
+  align-self: center;
+}
+
+.hr-revision-score-status {
+  min-height: 1.4em;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 /* ── Streak and XP highlight ───────────────────────────────── */

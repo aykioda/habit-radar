@@ -14,7 +14,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Per-habit and overall streaks and completion history.
 - Monthly XP and levels, with lifetime XP tracked separately.
 - XP bonuses for streaks, water, chain progress, and daily habit-completion combos. Random rewards can also add XP.
-- Optional revision score tracking, with an XP bonus based on marks scored versus marks completed.
+- Optional revision score tracking, with an XP bonus based on marks scored versus marks completed and integrated mistake logging.
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
@@ -89,6 +89,7 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 - **Toggle Flex Mode** — enable or disable Flex Mode, which allows timed habits outside their normal time window.
 - **Edit sub-habits (all habits)** — add, remove, reorder, or configure sub-habits across habit notes.
 - **Add water** — add the configured water amount to today's daily note.
+- **Add revision score** — record a score and, for missed marks, log topics and corrections.
 - **Open achievement graph** — view the achievement tree.
 - **Re-check achievements now** — re-evaluate achievement progress.
 
@@ -100,7 +101,9 @@ XP water bonuses scale with the logged amount relative to **Water scale**, and a
 
 ## Revision score tracking
 
-Enable **Enable revision score bonus** in plugin settings to show a revision tracker on the dashboard. Configure the daily-note properties for marks scored and marks completed, and choose how many marks each dashboard button adds. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); scores above 100% are allowed. No bonus applies until at least one mark is recorded as completed. Values are stored in the same daily note used for water tracking.
+Enable **Enable revision score bonus** in plugin settings to show a revision tracker on the dashboard. Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
+
+When a score is incomplete, the score form also collects one or more error-log entries without closing: choose a subject from the folder list (or select **Other…** to type one), choose or type a topic, select a mistake type (knowledge, wrong term, method error, misread, or timing), and record the correction. Topics are suggested from Markdown notes in `subjects/{subjectName}/notes`; changing the log-path template refreshes the subject and topic suggestions. **Revision error log path** defaults to `subjects/{subjectName}/error log.md`, so each entry is written to that subject's own log. The plugin checks the target logs and table format before changing the score, appends rows against the latest file contents, and saves the score last. If a log update partially succeeds, retrying skips rows already present.
 
 ## Achievement progress
 
