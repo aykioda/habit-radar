@@ -42,6 +42,11 @@ const DEFAULT_SETTINGS = {
   waterScale:      1000,
   waterCapMult:    4,
   waterIncrement:  250,
+  revisionEnabled: false,
+  revisionScoredProperty: 'marksScored',
+  revisionCompletedProperty: 'marksCompleted',
+  revisionScoredIncrement: 1,
+  revisionCompletedIncrement: 1,
   // Selected sub-habits whose incomplete state can remove that day's XP.
   nonNegotiables: [],
   flexModeActive: false,
@@ -622,13 +627,32 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
   if (Platform.isMobileApp) {
     compactEl.addEventListener('click', () => (expanded ? collapse() : expand()));
   } else {
-    let hoverTimer, leaveTimer;
+    let hoverTimer, leaveTimer, pointerDown = false;
+    const scheduleCollapse = () => {
+      clearTimeout(leaveTimer);
+      leaveTimer = setTimeout(() => {
+        if (expanded && !pointerDown && !wrapper.matches(':hover')) collapse();
+      }, 100);
+    };
+    const onPointerUp = event => {
+      if (event.pointerType !== 'mouse' || !pointerDown) return;
+      pointerDown = false;
+      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointercancel', onPointerUp);
+      if (!wrapper.matches(':hover')) scheduleCollapse();
+    };
     wrapper.addEventListener('mouseenter', () => { clearTimeout(leaveTimer); hoverTimer = setTimeout(expand, 100); });
     wrapper.addEventListener('mouseleave', () => {
       clearTimeout(hoverTimer);
       if (!expanded) return;
+      scheduleCollapse();
+    });
+    wrapper.addEventListener('pointerdown', event => {
+      if (event.pointerType !== 'mouse') return;
+      pointerDown = true;
       clearTimeout(leaveTimer);
-      leaveTimer = setTimeout(() => { if (expanded && !wrapper.matches(':hover')) collapse(); }, 150);
+      document.addEventListener('pointerup', onPointerUp);
+      document.addEventListener('pointercancel', onPointerUp);
     });
   }
   return { expand, collapse};
@@ -1038,17 +1062,18 @@ function makeLiveState(h) {
 }
 
 // Apply check-in rewards to lifetime and monthly XP.
-function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0) {
+function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0, revisionMultiplier = 1) {
   liveState.totalChecks = (liveState.totalChecks || 0) + 1;
   liveState.verifiedChecks = (liveState.verifiedChecks || 0) + 1;
   const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
   const base = xpPerPress(streak, penalty);
   const chainBonus = base * (chainMultiplier - 1);
   const waterBonus = (base + chainBonus) * (waterMultiplier - 1);
+  const revisionBonus = (base + chainBonus) * (revisionMultiplier - 1);
   const randomBonus = Math.random() < RANDOM_REWARD_CHANCE
     ? 1 + Math.floor(Math.random() * RANDOM_REWARD_MAX_XP)
     : 0;
-  const earned = base + chainBonus + waterBonus + randomBonus + comboBonus;
+  const earned = base + chainBonus + waterBonus + revisionBonus + randomBonus + comboBonus;
   const previousLifetimeLevel = liveState.level;
   const previousMonthlyLevel = liveState.monthlyLevel;
   applyXP(liveState, earned);
@@ -1069,7 +1094,7 @@ function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainM
   const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
   const achievement = finished && [7, 30, 365].includes(newStreak) ? newStreak : null;
   return {
-    earned, finished, base, streakBonus: base - BASE_XP, waterBonus, chainBonus, randomBonus, comboBonus,
+    earned, finished, base, streakBonus: base - BASE_XP, waterBonus, revisionBonus, chainBonus, randomBonus, comboBonus,
     leveledUp: liveState.level > previousLifetimeLevel || liveState.monthlyLevel > previousMonthlyLevel,
     achievement,
   };
@@ -1079,6 +1104,7 @@ function formatXPBreakdown(result) {
   const parts = [`base ${BASE_XP}`];
   if (result.streakBonus > 0) parts.push(`streak +${result.streakBonus.toFixed(1)}`);
   if (result.waterBonus > 0) parts.push(`water +${result.waterBonus.toFixed(1)}`);
+  if (result.revisionBonus > 0) parts.push(`revision +${result.revisionBonus.toFixed(1)}`);
   if (result.chainBonus > 0) parts.push(`chain +${result.chainBonus.toFixed(1)}`);
   if (result.comboBonus > 0) parts.push(`daily combo +${result.comboBonus}`);
   if (result.randomBonus > 0) parts.push(`🎲 +${result.randomBonus}`);
@@ -1292,6 +1318,7 @@ class HabitDashboardView extends ItemView {
     const scheduled = habits.filter(h => h.activeDays.includes(dow) && h.slots.length > 0);
     this._buildNonNegotiableSummary(scroll, habits);
     if (s.waterEnabled) this._buildWaterCard(scroll);
+    if (s.revisionEnabled) this._buildRevisionCard(scroll);
     if (isInCooldown(s)) {
       this._buildDailyCompletionSummary(scroll, habits, today);
       return;
@@ -1496,6 +1523,35 @@ class HabitDashboardView extends ItemView {
     add.setAttribute('type', 'button');
     add.setAttribute('aria-label', `Add ${settings.waterIncrement || 250} ml water`);
     add.onclick = () => this.plugin._addWater();
+  }
+
+  _buildRevisionCard(container) {
+    const settings = this.plugin.settings;
+    const revision = this.plugin._revisionStatus();
+    const percentage = revision.completed ? revision.scored / revision.completed * 100 : 0;
+    const tracker = container.createEl('section', { cls: 'hr-water-card hr-revision-card' });
+    tracker.createEl('span', { cls: 'hr-water-icon', text: '📝' });
+    const heading = tracker.createEl('div', { cls: 'hr-widget-heading' });
+    heading.setAttribute('aria-label', 'Revision score tracker');
+    heading.createEl('strong', { text: `${revision.scored}/${revision.completed} marks` });
+    heading.createEl('span', { text: `${percentage.toFixed(0)}% · ×${revision.mult.toFixed(2)}` });
+    const content = tracker.createEl('div', { cls: 'hr-water-content hr-revision-content' });
+    content.createEl('div', { cls: 'hr-widget-progress' })
+      .createEl('div', { attr: { style: `width:${Math.min(percentage, 100).toFixed(1)}%` } });
+    const scored = tracker.createEl('button', {
+      cls: 'hr-water-add hr-revision-add',
+      text: `+${settings.revisionScoredIncrement} scored`,
+    });
+    scored.setAttribute('type', 'button');
+    scored.setAttribute('aria-label', `Add ${settings.revisionScoredIncrement} marks scored`);
+    scored.onclick = () => this.plugin._addRevisionMarks('scored');
+    const completed = tracker.createEl('button', {
+      cls: 'hr-water-add hr-revision-add',
+      text: `+${settings.revisionCompletedIncrement} completed`,
+    });
+    completed.setAttribute('type', 'button');
+    completed.setAttribute('aria-label', `Add ${settings.revisionCompletedIncrement} marks completed`);
+    completed.onclick = () => this.plugin._addRevisionMarks('completed');
   }
 
   // Static card used for due slots and on iOS, where hover is unavailable.
@@ -1759,7 +1815,7 @@ class HabitDashboardView extends ItemView {
     try {
       const isFinishing = liveState.slotsDoneToday.length >= h.timesPerDay;
       const comboBonus = this.plugin._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
-      const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus);
+      const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus, this.plugin._revisionMultiplier());
       const { earned } = reward;
       spawnXPToast(host ?? segEl, `+${earned.toFixed(1)} XP`, 'var(--hr-accent)', this);
       spawnPulse(e.clientX, e.clientY);
@@ -2929,7 +2985,7 @@ class HabitRadarPlugin extends Plugin {
       const chainMult = chainMultiplier(slot, idx);
       const isFinishing = liveState.slotsDoneToday.length >= h.timesPerDay;
       const comboBonus = this._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
-      const reward = applyCheckin(h, liveState, false, this._waterMultiplier(), chainMult, comboBonus);
+      const reward = applyCheckin(h, liveState, false, this._waterMultiplier(), chainMult, comboBonus, this._revisionMultiplier());
       const { earned, finished } = reward;
       const ok = await persistHabit(this.app, h.file, habitPersistPayload(h, liveState));
       if (!ok) {
@@ -3135,6 +3191,130 @@ class HabitRadarPlugin extends Plugin {
     this._refreshDashboards();
     new Notice(`💧 Water: ${total} ml today (+${increment} ml)`);
   }
+  async _addRevisionMarks(kind) {
+    const settings = this.settings;
+    const scoredProperty = String(settings.revisionScoredProperty || '').trim();
+    const completedProperty = String(settings.revisionCompletedProperty || '').trim();
+    const property = kind === 'scored' ? scoredProperty : completedProperty;
+    const increment = Number(kind === 'scored'
+      ? settings.revisionScoredIncrement
+      : settings.revisionCompletedIncrement);
+    if (!/^[A-Za-z_][\w-]*$/.test(scoredProperty)
+      || !/^[A-Za-z_][\w-]*$/.test(completedProperty)
+      || scoredProperty === completedProperty) {
+      new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
+      return;
+    }
+    if (!Number.isFinite(increment) || increment <= 0) {
+      new Notice('Habit Radar: revision mark increments must be positive numbers.');
+      return;
+    }
+
+    const path = this._dailyNotePath();
+    let file = this.app.vault.getAbstractFileByPath(path);
+    if (!file) {
+      const folder = path.split('/').slice(0, -1).join('/');
+      if (folder) {
+        let partial = '';
+        for (const segment of folder.split('/')) {
+          partial = partial ? `${partial}/${segment}` : segment;
+          if (!this.app.vault.getAbstractFileByPath(partial)) {
+            try { await this.app.vault.createFolder(partial); }
+            catch (err) {
+              if (!this.app.vault.getAbstractFileByPath(partial)) {
+                console.error(`[HabitRadar] unable to create daily note folder ${partial}:`, err);
+                new Notice(`Habit Radar: could not create folder ${partial}.`);
+                return;
+              }
+            }
+          }
+        }
+      }
+      try {
+        file = await this.app.vault.create(path, `---\n${scoredProperty}: 0\n${completedProperty}: 0\n---\n`);
+      } catch (err) {
+        console.error(`[HabitRadar] unable to create daily note ${path}:`, err);
+        new Notice(`Habit Radar: could not create daily note ${path}.`);
+        return;
+      }
+    }
+    if (!(file instanceof TFile)) {
+      new Notice(`Habit Radar: daily note path is not a file: ${path}`);
+      return;
+    }
+
+    let invalidValue = false;
+    let scored = 0;
+    let completed = 0;
+    const ok = await safeProcessFrontMatter(this.app, file, fm => {
+      const currentScored = fm[scoredProperty] == null ? 0 : Number(fm[scoredProperty]);
+      const currentCompleted = fm[completedProperty] == null ? 0 : Number(fm[completedProperty]);
+      if (!Number.isFinite(currentScored) || currentScored < 0
+        || !Number.isFinite(currentCompleted) || currentCompleted < 0) {
+        invalidValue = true;
+        return;
+      }
+      scored = currentScored + (kind === 'scored' ? increment : 0);
+      completed = currentCompleted + (kind === 'completed' ? increment : 0);
+      fm[scoredProperty] = scored;
+      fm[completedProperty] = completed;
+    });
+    if (!ok) {
+      new Notice('Habit Radar: could not update revision marks in today’s note.');
+      return;
+    }
+    if (invalidValue) {
+      new Notice('Habit Radar: revision mark values in today’s note must be valid non-negative numbers.');
+      return;
+    }
+    this._revisionOverride = { path, scoredProperty, completedProperty, scored, completed };
+    this._refreshDashboards();
+    new Notice(`📝 Revision: ${scored}/${completed} marks today`);
+  }
+  _revisionStatus() {
+    const settings = this.settings;
+    if (!settings.revisionEnabled) return { active: false, scored: 0, completed: 0, mult: 1, invalid: false };
+    const scoredProperty = String(settings.revisionScoredProperty || '').trim();
+    const completedProperty = String(settings.revisionCompletedProperty || '').trim();
+    if (!/^[A-Za-z_][\w-]*$/.test(scoredProperty)
+      || !/^[A-Za-z_][\w-]*$/.test(completedProperty)
+      || scoredProperty === completedProperty) {
+      return { active: false, scored: 0, completed: 0, mult: 1, invalid: true };
+    }
+    const path = this._dailyNotePath();
+    const file = this.app.vault.getAbstractFileByPath(path);
+    let scored = 0;
+    let completed = 0;
+    let invalid = false;
+    if (this._revisionOverride?.path === path
+      && this._revisionOverride.scoredProperty === scoredProperty
+      && this._revisionOverride.completedProperty === completedProperty) {
+      ({ scored, completed } = this._revisionOverride);
+    } else if (file instanceof TFile) {
+      const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+      for (const [property, assign] of [
+        [scoredProperty, value => { scored = value; }],
+        [completedProperty, value => { completed = value; }],
+      ]) {
+        const raw = frontmatter[property];
+        if (raw == null || raw === '') continue;
+        const value = Number(raw);
+        if (Number.isFinite(value) && value >= 0) assign(value);
+        else {
+          invalid = true;
+          const warningKey = `${file.path}:${property}:${String(raw)}`;
+          this._invalidRevisionWarnings ??= new Set();
+          if (!this._invalidRevisionWarnings.has(warningKey)) {
+            this._invalidRevisionWarnings.add(warningKey);
+            new Notice(`Habit Radar: "${property}" in ${file.basename} is not a valid non-negative number.`);
+          }
+        }
+      }
+    }
+    const mult = completed > 0 ? 1 + scored / completed : 1;
+    return { active: mult > 1, scored, completed, mult, invalid };
+  }
+  _revisionMultiplier() { return this._revisionStatus().mult; }
   // { active, value, mult } — read today's daily note's water property.
   // mult scales continuously with water/waterScale (e.g. 1000ml = +100%),
   // capped at waterCapMult so a typo can't blow up the multiplier.
@@ -3477,6 +3657,58 @@ class HabitRadarSettingTab extends PluginSettingTab {
     this.addNumberSetting(containerEl, 'Water scale (ml)', 'Water amount that provides a 1× XP multiplier increase.', 'waterScale', 1);
     this.addNumberSetting(containerEl, 'Maximum water multiplier', 'Maximum XP multiplier from water.', 'waterCapMult', 1);
 
+    containerEl.createEl('h3', { text: 'Revision system' });
+    new Setting(containerEl)
+      .setName('Enable revision score bonus')
+      .setDesc('Use marks scored compared with marks completed in the daily note to increase XP.')
+      .addToggle(toggle => toggle
+        .setValue(this.plugin.settings.revisionEnabled)
+        .onChange(async value => {
+          this.plugin.settings.revisionEnabled = value;
+          await this.plugin.saveSettings();
+          this.display();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Marks scored property')
+      .setDesc('Daily-note frontmatter property containing the marks scored.')
+      .addText(text => text
+        .setPlaceholder('marksScored')
+        .setValue(this.plugin.settings.revisionScoredProperty)
+        .onChange(async value => {
+          const property = value.trim() || DEFAULT_SETTINGS.revisionScoredProperty;
+          if (!/^[A-Za-z_][\w-]*$/.test(property)
+            || property === this.plugin.settings.revisionCompletedProperty) {
+            new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
+            return;
+          }
+          this.plugin.settings.revisionScoredProperty = property;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    new Setting(containerEl)
+      .setName('Marks completed property')
+      .setDesc('Daily-note frontmatter property containing the marks completed.')
+      .addText(text => text
+        .setPlaceholder('marksCompleted')
+        .setValue(this.plugin.settings.revisionCompletedProperty)
+        .onChange(async value => {
+          const property = value.trim() || DEFAULT_SETTINGS.revisionCompletedProperty;
+          if (!/^[A-Za-z_][\w-]*$/.test(property)
+            || property === this.plugin.settings.revisionScoredProperty) {
+            new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
+            return;
+          }
+          this.plugin.settings.revisionCompletedProperty = property;
+          await this.plugin.saveSettings();
+          this.plugin._refreshDashboards();
+        }));
+
+    this.addNumberSetting(containerEl, 'Marks scored per button press', 'Amount added by the scored button on the dashboard.', 'revisionScoredIncrement', 0.01);
+    this.addNumberSetting(containerEl, 'Marks completed per button press', 'Amount added by the completed button on the dashboard.', 'revisionCompletedIncrement', 0.01);
+
     containerEl.createEl('h3', { text: 'Automation system' });
     new Setting(containerEl)
       .setName('Daily Python script')
@@ -3794,10 +4026,10 @@ function hexA(h,a){const n=parseInt(h.slice(1),16);return 'rgba('+(n>>16&255)+',
 
 const CSS = `
 .hra-wrap{position:fixed;top:max(env(safe-area-inset-top, 0px), 38px);left:50%;transform:translateX(-50%);z-index:9999;width:420px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;align-items:center;gap:10px;padding:0;pointer-events:none}
-.hra-toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;color:var(--text-normal);background:color-mix(in srgb, var(--background-secondary) 72%, transparent);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid color-mix(in srgb, var(--background-modifier-border) 72%, white 28%);border-radius:30px;box-shadow:0 16px 44px rgba(0,0,0,.3),0 3px 10px rgba(0,0,0,.12),inset 0 0 0 1px var(--rc-glow);transform:translateY(-140%) scale(.94);box-sizing:border-box}
-.hra-toast.in{animation:hraIn .62s cubic-bezier(.18,1.22,.32,1) forwards}
+.hra-toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;color:var(--text-normal);background:color-mix(in srgb, var(--background-secondary) 20%, transparent);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid color-mix(in srgb, var(--background-modifier-border) 72%, white 28%);border-radius:999px;box-shadow:0 16px 44px rgba(0,0,0,.3),0 3px 10px rgba(0,0,0,.12),inset 0 0 0 1px var(--rc-glow);transform:translateY(-100px) scaleX(.02) scaleY(.14);transform-origin:center top;box-sizing:border-box}
+.hra-toast.in{animation:hraIn .78s cubic-bezier(.2,.8,.25,1) forwards}
 .hra-toast.out{animation:hraOut .38s cubic-bezier(.4,0,.8,.2) forwards}
-@keyframes hraIn{0%{transform:translateY(-140%) scale(.94);opacity:0}72%{transform:translateY(5px) scale(1.01);opacity:1}100%{transform:translateY(0) scale(1);opacity:1}}
+@keyframes hraIn{0%{transform:translateY(-100px) scaleX(.02) scaleY(.14);opacity:0}42%{transform:translateY(0) scaleX(.02) scaleY(.14);opacity:1}72%{transform:translateY(0) scaleX(1.04) scaleY(1);opacity:1}88%{transform:translateY(0) scaleX(.98) scaleY(1);opacity:1}100%{transform:translateY(0) scaleX(1) scaleY(1);opacity:1}}
 @keyframes hraOut{to{transform:translateY(-35%) scale(.97);opacity:0}}
 .hra-ico{flex:0 0 auto;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--rc);box-shadow:0 3px 10px var(--rc-glow)}
 .hra-ico svg{width:24px;height:24px}

@@ -290,6 +290,45 @@ body {
   cursor: pointer;
 }
 
+.hr-revision-content {
+  min-width: 36px;
+}
+
+.hr-revision-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px 8px;
+}
+
+.hr-revision-card > .hr-water-icon {
+  grid-column: 1;
+  grid-row: 1 / 4;
+}
+
+.hr-revision-card > .hr-widget-heading,
+.hr-revision-card > .hr-revision-content {
+  grid-column: 2 / 4;
+}
+
+.hr-revision-card > .hr-revision-add {
+  width: 100%;
+}
+
+.hr-revision-card > .hr-revision-add:nth-of-type(1) {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.hr-revision-card > .hr-revision-add:nth-of-type(2) {
+  grid-column: 3;
+  grid-row: 3;
+}
+
+.hr-revision-add {
+  padding-inline: 5px;
+  white-space: nowrap;
+}
+
 /* ── Streak and XP highlight ───────────────────────────────── */
 .habit-streak-bar {
   display: grid;

@@ -14,9 +14,11 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Per-habit and overall streaks and completion history.
 - Monthly XP and levels, with lifetime XP tracked separately.
 - XP bonuses for streaks, water, chain progress, and daily habit-completion combos. Random rewards can also add XP.
+- Optional revision score tracking, with an XP bonus based on marks scored versus marks completed.
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
+- Expanded habit cards stay open while pressed and collapse 100 ms after the pointer leaves.
 - A protocol URL for checking in from external shortcuts or widgets.
 
 ## Installation
@@ -39,6 +41,20 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 Settings group options by system: habits, water, automation, and sub-habits. Use the **Edit sub-habits (all habits)** command to select any combination of days for each sub-habit; changes autosave, and a single status at the bottom of the editor reports save state. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit.
 
 On desktop, **Daily Python script** can be set to a vault-relative or absolute `.py` path. The configured file runs once per day when the vault is open; **Run now** tests it immediately. Set **Python executable** if your interpreter is not available as `python3`.
+
+To use pandas in a daily script to read CSV files, install it into the same Python environment used by **Python executable**:
+
+```sh
+python3 -m pip install pandas
+```
+
+For a different interpreter, replace `python3` with its executable path. The script runs with the vault as its working directory, so CSV paths can be vault-relative:
+
+```python
+import pandas as pd
+
+data = pd.read_csv("data/example.csv")
+```
 
 The shortest habit frontmatter can be as simple as:
 
@@ -81,6 +97,10 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 Enable **Enable water bonus** in plugin settings. Set the daily note folder and filename format to match your vault, and choose the frontmatter property that stores water. Water values are in millilitres. The **Water per command (ml)** setting controls the amount added by **Add water** (250 ml by default).
 
 XP water bonuses scale with the logged amount relative to **Water scale**, and are capped by **Max multiplier**. The dashboard displays today's logged water and provides a button to add the configured amount.
+
+## Revision score tracking
+
+Enable **Enable revision score bonus** in plugin settings to show a revision tracker on the dashboard. Configure the daily-note properties for marks scored and marks completed, and choose how many marks each dashboard button adds. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); scores above 100% are allowed. No bonus applies until at least one mark is recorded as completed. Values are stored in the same daily note used for water tracking.
 
 ## Achievement progress
 
