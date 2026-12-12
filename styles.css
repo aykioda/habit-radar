@@ -1813,3 +1813,22 @@ body {
 .habit-nudge-actions { display: flex; gap: 6px; margin-top: 8px; }
 .habit-nudge-button { font-size: var(--font-ui-smaller); padding: 2px 10px; cursor: pointer; }
 .habit-nudge-button:first-child { background: var(--interactive-accent); color: var(--text-on-accent); }
+
+/* ── Click-to-expand rows ── */
+.habit-timeless-compact-wrap { cursor: pointer; border-radius: var(--radius-m); }
+.habit-timeless-compact-wrap:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.habit-checkin-pill.hcp-clickable { cursor: pointer; transition: transform .1s ease, filter .1s ease; }
+.habit-checkin-pill.hcp-clickable:hover { filter: brightness(1.12); transform: scale(1.05); }
+.habit-checkin-pill.hcp-clickable:active { transform: scale(.96); }
+.habit-cooldown-paused { opacity: .9; }
+
+/* ── Undo on check-in toast ── */
+.hra-undo {
+  pointer-events: auto;
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}

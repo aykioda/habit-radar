@@ -21,7 +21,9 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
-- Expanded habit cards stay open while pressed and collapse 100 ms after the pointer leaves.
+- Click a habit row (or press Enter) to expand it; click outside, press Escape, or use ✕ to close it. Tap the check-in pill on the row to check in the next sub-habit without expanding.
+- Every check-in notification has an **Undo** button for a few seconds.
+- Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.
 
 ## Installation
@@ -96,6 +98,10 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 - **Add revision score** — record a score and, for missed marks, log topics and corrections.
 - **Open achievement graph** — view the achievement tree.
 - **Re-check achievements now** — re-evaluate achievement progress.
+
+## Slump mode
+
+If none of today and the previous seven days had every scheduled habit completed, Habit Radar pauses the evening cooldown: habit cards stay visible and check-ins stay open after the cooldown start time. Completing every scheduled habit in a single day brings cooldown back. A notice appears when the pause starts and ends, and the dashboard shows a banner during cooldown hours. Days before a habit note was created are not counted, so a new setup is not treated as a slump. The non-negotiable XP penalty still applies. Turn this off with **Pause cooldown during slumps** under **Habit system** settings.
 
 ## Reminders
 
