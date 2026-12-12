@@ -49,8 +49,13 @@ const DEFAULT_SETTINGS = {
     // Selected sub-habits whose incomplete state can remove that day's XP.
     nonNegotiables: [],
     flexModeActive: false,
+    pauseCooldownInSlump: true,
     pythonScriptPath: '',
     pythonExecutable: 'python3',
+    remindersEnabled: true,
+    atRiskWarningsEnabled: true,
+    atRiskLeadMins: 30,
+    openDashboardOnStartup: false,
 };
 
 /* ── Required frontmatter defaults ──────────────────────────── */
@@ -323,8 +328,30 @@ function momentInCooldown(m, settings) {
     return m.isSameOrAfter(start) && m.isSameOrBefore(end);
 }
 
+// Set from loaded habits: no fully completed day in over a week pauses cooldown.
+let _cooldownPaused = false;
+
 function isInCooldown(settings) {
+    if (_cooldownPaused && settings.pauseCooldownInSlump !== false) return false;
     return momentInCooldown(hrNow(), settings);
+}
+
+function isCooldownPaused(settings) {
+    return _cooldownPaused && settings.pauseCooldownInSlump !== false;
+}
+
+// True when none of today and the previous 7 days had every scheduled habit completed.
+// Days before a habit note existed don't count, so a fresh setup isn't treated as a slump.
+function detectSlump(habits, now = hrNow()) {
+    for (let offset = 0; offset <= 7; offset++) {
+        const day = now.clone().subtract(offset, 'days');
+        const key = day.format(DATE_FMT);
+        const scheduled = habits.filter(h => h.activeDays.includes(day.day())
+            && (!h.file.stat?.ctime || moment(h.file.stat.ctime).isSameOrBefore(day, 'day')));
+        if (!scheduled.length) return false;
+        if (scheduled.every(h => h.instanceSet.has(key))) return false;
+    }
+    return true;
 }
 
 // Whether a habit has at least one timed slot in the cooldown window.
@@ -588,7 +615,7 @@ function domEl(tag, cls = '') {
     return _shimCreateEl(el);
 }
 
-// Expand on hover/tap and collapse when the pointer leaves.
+// Expand a compact row into its full card.
 function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
     let expanded = false;
     let cleanupTimer, stackingTimer;
@@ -596,6 +623,7 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
     const collapse = () => {
         if (!expanded) return;
         expanded = false;
+        wrapper.dispatchEvent(new CustomEvent('hr-card-collapse', { bubbles: true }));
         const entry = wrapper.closest('.habit-dashboard-entry');
         clearTimeout(cleanupTimer);
         clearTimeout(stackingTimer);
@@ -612,6 +640,7 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
     const expand = () => {
         if (expanded) return;
         expanded = true;
+        wrapper.dispatchEvent(new CustomEvent('hr-card-expand', { bubbles: true }));
         clearTimeout(cleanupTimer);
         clearTimeout(stackingTimer);
         wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
@@ -623,37 +652,32 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
             wrapper.style.height = `${Math.max(compactHeight, expandEl.scrollHeight)}px`;
         });
     };
-    if (Platform.isMobileApp) {
-        compactEl.addEventListener('click', () => (expanded ? collapse() : expand()));
-    } else {
-        let hoverTimer, leaveTimer, pointerDown = false;
-        const scheduleCollapse = () => {
-            clearTimeout(leaveTimer);
-            leaveTimer = setTimeout(() => {
-                if (expanded && !pointerDown && !wrapper.matches(':hover')) collapse();
-            }, 100);
-        };
-        const onPointerUp = event => {
-            if (event.pointerType !== 'mouse' || !pointerDown) return;
-            pointerDown = false;
-            document.removeEventListener('pointerup', onPointerUp);
-            document.removeEventListener('pointercancel', onPointerUp);
-            if (!wrapper.matches(':hover')) scheduleCollapse();
-        };
-        wrapper.addEventListener('mouseenter', () => { clearTimeout(leaveTimer); hoverTimer = setTimeout(expand, 100); });
-        wrapper.addEventListener('mouseleave', () => {
-            clearTimeout(hoverTimer);
+    // Click (or Enter/Space) toggles; clicking outside or Escape closes. The pill and
+    // label stop propagation, so they check in / open the note without expanding.
+    compactEl.setAttribute('role', 'button');
+    compactEl.setAttribute('tabindex', '0');
+    compactEl.setAttribute('aria-expanded', 'false');
+    compactEl.addEventListener('click', () => (expanded ? collapse() : expand()));
+    compactEl.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        expanded ? collapse() : expand();
+    });
+    const onOutside = event => { if (!wrapper.contains(event.target)) collapse(); };
+    const onEscape = event => { if (event.key === 'Escape') collapse(); };
+    wrapper.addEventListener('hr-card-expand', () => {
+        compactEl.setAttribute('aria-expanded', 'true');
+        window.setTimeout(() => {
             if (!expanded) return;
-            scheduleCollapse();
-        });
-        wrapper.addEventListener('pointerdown', event => {
-            if (event.pointerType !== 'mouse') return;
-            pointerDown = true;
-            clearTimeout(leaveTimer);
-            document.addEventListener('pointerup', onPointerUp);
-            document.addEventListener('pointercancel', onPointerUp);
-        });
-    }
+            document.addEventListener('pointerdown', onOutside, true);
+            document.addEventListener('keydown', onEscape);
+        }, 0);
+    });
+    wrapper.addEventListener('hr-card-collapse', () => {
+        compactEl.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('pointerdown', onOutside, true);
+        document.removeEventListener('keydown', onEscape);
+    });
     return { expand, collapse};
 }
 
@@ -897,11 +921,32 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
     }
 }
 
+const _formatCheckedStamps = new Map();
+
+function fillHabitDefaults(fm, basename, backup) {
+    for (const [key, def] of Object.entries(REQUIRED_FM)) {
+        if (fm[key] !== undefined && fm[key] !== null) continue;
+        const legacyChecks = Number(fm.totalCompletions);
+        fm[key] = key === 'title' ? basename
+            : backup && backup[key] !== undefined && backup[key] !== null ? backup[key]
+                : key === 'totalChecks' && Number.isFinite(legacyChecks) ? legacyChecks : def;
+    }
+}
+
 async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_FMT)) {
     const fm    = { ...(app.metadataCache.getFileCache(file)?.frontmatter ?? {}) };
     const today = dateKey;
 
-    await ensureHabitFormat(app, file, fm, file.basename, backups);
+    // Rewriting every habit note on every refresh is the main source of lag; only
+    // re-run the format pass after the file or the day changes.
+    const stamp = () => `${hrNow().format(DATE_FMT)}|${file.stat?.mtime}`;
+    const before = stamp();
+    if (_formatCheckedStamps.get(file.path) === before) {
+        fillHabitDefaults(fm, file.basename, backups?.[file.path]);
+    } else {
+        await ensureHabitFormat(app, file, fm, file.basename, backups);
+        if (stamp() === before) _formatCheckedStamps.set(file.path, before);
+    }
 
     const activeDays = (Array.isArray(fm.target) ? fm.target : [fm.target ?? 0]).map(Number);
     const { timeless, slots, timesPerDay } = parseSlots(fm, today);
@@ -1032,6 +1077,15 @@ function habitBackupPayload(h, liveState) {
         monthlyPeriod:     liveState.monthKey,
         bitmapEpoch:       liveState.bitmapEpoch,
         completionBitmap:  liveState.bitmapHex,
+    };
+}
+
+function snapshotLiveState(liveState) {
+    return {
+        ...liveState,
+        set: new Set(liveState.set),
+        monthlyHistory: [...liveState.monthlyHistory],
+        slotsDoneToday: [...liveState.slotsDoneToday],
     };
 }
 
@@ -1192,7 +1246,12 @@ function buildCompactRow(h, liveState, opts = {}) {
         const done     = liveState.slotsDoneToday.length;
         const isDone   = allDone || done >= total;
         const pillWrap = row.createEl('div', { cls: 'habit-xp-toast-host', attr: { style: 'display:flex;align-items:center;gap:4px;' } });
-        const pill     = pillWrap.createEl('div', { cls: 'habit-checkin-pill habit-pill-sm' + (isDone ? ' hcp-done' : '') });
+        const pill     = pillWrap.createEl('div', { cls: 'habit-checkin-pill habit-pill-sm' + (isDone ? ' hcp-done' : '')
+            + (!isDone && onPill ? ' hcp-clickable' : '') });
+        if (!isDone && onPill) {
+            const next = h.slots.find((slot, i) => !liveState.slotsDoneToday.includes(slotKey(slot, i)));
+            pill.setAttribute('title', `Check in${next?.name ? `: ${next.name}` : ''}`);
+        }
 
         for (let seg = 0; seg < total; seg++) {
             if (seg > 0) pill.createEl('div', { cls: 'hcp-divider' });
@@ -1231,8 +1290,9 @@ function buildInfoPanel(h, liveState, doneSlots, onSegPress, opts = {}) {
         badge.setAttribute('aria-label', 'Non-negotiable');
     }
     if (opts.onCollapse) {
-        const close = title.createEl('button', { cls: 'habit-card-close', text: 'Close' });
+        const close = title.createEl('button', { cls: 'habit-card-close', text: '✕' });
         close.setAttribute('type', 'button');
+        close.setAttribute('aria-label', 'Close');
         close.onclick = event => {
             event.stopPropagation();
             opts.onCollapse();
@@ -1250,7 +1310,7 @@ function buildInfoPanel(h, liveState, doneSlots, onSegPress, opts = {}) {
       stroke-linecap="round" transform="rotate(-90 30 30)"/></svg>`;
     ring.createEl('div', { cls: 'habit-ring-icon', text: h.icon });
     ring.createEl('div', { cls: 'habit-ring-lvl',  text: `lvl ${liveState.monthlyLevel}` });
-    ring.createEl('div', { cls: 'habit-ring-lifetime', text: `all-time ${liveState.level}` });
+    ring.setAttribute('aria-label', `Monthly level ${liveState.monthlyLevel} · lifetime level ${liveState.level}`);
     if (opts.app) {
         ring.addClass('habit-ring-click');
         ring.setAttribute('title', `Open ${h.label}`);
@@ -1260,12 +1320,11 @@ function buildInfoPanel(h, liveState, doneSlots, onSegPress, opts = {}) {
     left.createEl('div', { cls: 'habit-streak-line' }).innerHTML = `<span class="streak-val">${streak}</span> 🔥`;
     if (opts.slotLabel) left.createEl('div', { cls: 'habit-slot-label', text: opts.slotLabel });
     if (h.missed > 2)   left.createEl('div', { cls: 'habit-warn', text: `⚠ Missed ${h.missed}d` });
-    if (opts.penalty)   left.createEl('div', { cls: 'habit-warn', text: `⏰ No streak bonus` });
-    if (opts.windDown)  left.createEl('div', { cls: 'habit-warn', text: `🌙 Wind-down` });
+    if (opts.penalty)   left.createEl('div', { cls: 'habit-warn', text: '⏰ Late', attr: { title: 'Outside its time window: no streak bonus' } });
+    if (opts.windDown)  left.createEl('div', { cls: 'habit-warn', text: '🌙', attr: { title: 'Wind-down habit: can be checked in during cooldown' } });
 
     if (h.todayActive && h.slots.length > 0) {
         const right = wrap.createEl('div', { cls: 'habit-info-right' });
-        right.createEl('div', { cls: 'habit-subtasks-heading', text: 'Subtasks' });
         right.appendChild(buildSubHabitChips(h, liveState, h.slots, doneSlots, onSegPress, {
             penalty: opts.penalty,
             app: opts.app,
@@ -1285,8 +1344,45 @@ class HabitDashboardView extends ItemView {
         this.plugin      = plugin;
         this._animating    = false;
         this._pressingMap  = new Map();
+        this._openCards    = 0;
+        this._renderPending = false;
     }
     getViewType() { return VIEW_TYPE_DASHBOARD; }
+
+    // A re-render rebuilds every card, so wait until no card is open or animating;
+    // otherwise the card under the pointer collapses mid-interaction.
+    requestRender(force = false) {
+        if (!force && (this._animating || this._openCards > 0)) {
+            this._renderPending = true;
+            return;
+        }
+        this._renderPending = false;
+        this._render().catch(error => {
+            console.error('[HabitRadar] dashboard render failed:', error);
+            new Notice('Habit Radar: could not refresh the dashboard.');
+        });
+    }
+
+    _flushPendingRender() {
+        window.clearTimeout(this._flushTimer);
+        this._flushTimer = window.setTimeout(() => {
+            if (this._renderPending) this.requestRender();
+        }, 250);
+    }
+
+    _watchCards(root) {
+        if (this._cardsWatched === root) return;
+        this._cardsWatched = root;
+        root.addEventListener('hr-card-expand', () => { this._openCards++; });
+        root.addEventListener('hr-card-collapse', () => {
+            this._openCards = Math.max(0, this._openCards - 1);
+            if (!this._openCards) this._flushPendingRender();
+        });
+    }
+
+    async onClose() {
+        window.clearTimeout(this._flushTimer);
+    }
     getDisplayText() { return 'Habit Dashboard'; }
     getIcon() { return 'layout-dashboard'; }
 
@@ -1297,6 +1393,7 @@ class HabitDashboardView extends ItemView {
         const s      = this.plugin.settings;
         const habits = await loadHabits(this.app, s.habitFolder, this.plugin.habitBackups);
         if (sequence !== this._renderSequence) return;
+        this.plugin._updateCooldownPause(habits);
         this._doneSubHabitKeys = new Set();
         habits.forEach(habit => habit.slots.forEach((slot, index) => {
             if (habit.slotsDoneToday.includes(slotKey(slot, index))) {
@@ -1304,9 +1401,13 @@ class HabitDashboardView extends ItemView {
             }
         }));
         const root   = this.containerEl.children[1];
+        const scrollTop = root.querySelector('.habit-dashboard-scroll')?.scrollTop ?? 0;
+        this._watchCards(root);
+        this._openCards = 0;
         root.empty();
         root.addClass('habit-dashboard-view');
         const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
+        window.requestAnimationFrame(() => { if (scroll.isConnected) scroll.scrollTop = scrollTop; });
 
         this._buildCooldownStarted(scroll);
         if (s.flexModeActive) {
@@ -1343,6 +1444,11 @@ class HabitDashboardView extends ItemView {
     }
 
     _buildCooldownStarted(container) {
+        if (isCooldownPaused(this.plugin.settings) && momentInCooldown(hrNow(), this.plugin.settings)) {
+            container.createEl('div', { cls: 'habit-cooldown-banner habit-cooldown-paused',
+                text: '🌙 Cooldown paused: no full day in over a week. Finish every habit today to bring it back.' });
+            return;
+        }
         if (!isInCooldown(this.plugin.settings)) return;
         const time = this.plugin.settings.cooldownStart;
         const banner = container.createEl('div', { cls: 'habit-cooldown-banner' });
@@ -1682,12 +1788,13 @@ class HabitDashboardView extends ItemView {
             const timedSlots = h.slots.filter(sl => sl.type === 'point' || sl.type === 'range');
             const windDown   = isWindDown(h, s);
 
-            const activeSlot = timedSlots.find(sl => getSlotState(sl).state === 'active' && !doneSlots.has(sl.raw));
-            const soonSlot   = timedSlots.find(sl => getSlotState(sl).state === 'soon'   && !doneSlots.has(sl.raw));
-            const nextSlot   = timedSlots.find(sl => !doneSlots.has(sl.raw) && ['active','soon','later'].includes(getSlotState(sl).state));
+            const isDone     = sl => doneSlots.has(slotKey(sl, h.slots.indexOf(sl)));
+            const activeSlot = timedSlots.find(sl => getSlotState(sl).state === 'active' && !isDone(sl));
+            const soonSlot   = timedSlots.find(sl => getSlotState(sl).state === 'soon'   && !isDone(sl));
+            const nextSlot   = timedSlots.find(sl => !isDone(sl) && ['active','soon','later'].includes(getSlotState(sl).state));
             const allDone    = doneSlots.size >= h.slots.length;
 
-            const hasLater   = timedSlots.some(sl => !doneSlots.has(sl.raw) && getSlotState(sl).state !== 'active' && getSlotState(sl).state !== 'soon');
+            const hasLater   = timedSlots.some(sl => !isDone(sl) && getSlotState(sl).state !== 'active' && getSlotState(sl).state !== 'soon');
 
             let state;
             if (allDone)                                                      state = 'all-done';
@@ -1803,6 +1910,9 @@ class HabitDashboardView extends ItemView {
         if (this._pressingMap.get(h.file.path)) return;
         this._pressingMap.set(h.file.path, true);
         try {
+            // Callers push the new slot key just before pressing.
+            const before = snapshotLiveState(liveState);
+            before.slotsDoneToday = before.slotsDoneToday.slice(0, -1);
             const isFinishing = liveState.slotsDoneToday.length >= h.timesPerDay;
             const comboBonus = this.plugin._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
             const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus, this.plugin._revisionMultiplier());
@@ -1827,7 +1937,8 @@ class HabitDashboardView extends ItemView {
                 const details = [`+${earned.toFixed(1)} XP (${detail})`];
                 if (reward.leveledUp) details.push(`Level up! Monthly Lv${liveState.monthlyLevel} · lifetime Lv${liveState.level}`);
                 if (reward.achievement) details.push(`🏅 ${reward.achievement}-day streak milestone!`);
-                this.plugin._notifyCheckin(`${h.label} · ${slotName || 'check-in'}`, details.join(' · '));
+                this.plugin._notifyCheckin(`${h.label} · ${slotName || 'check-in'}`, details.join(' · '),
+                    () => this.plugin._undoCheckin(h, before, reward.finished));
             }
         } finally {
             this._pressingMap.set(h.file.path, false);
@@ -1855,14 +1966,19 @@ class HabitProgressView extends ItemView {
         const sequence = (this._renderSequence || 0) + 1;
         this._renderSequence = sequence;
         const root = this.contentEl;
-        root.empty();
         root.addClass('habit-progress-view');
-        const scroll = root.createDiv({ cls: 'habit-progress-scroll' });
-        scroll.createEl('h2', { text: 'Statistics' });
         const habits = await loadHabits(this.app, this.plugin.settings.habitFolder, this.plugin.habitBackups);
         if (sequence !== this._renderSequence) return;
+        const scroll = document.createElement('div');
+        scroll.className = 'habit-progress-scroll';
+        scroll.createEl('h2', { text: 'Statistics' });
         HabitDashboardView.prototype._buildStatistics.call(this, scroll, habits);
         await this._buildAchievementProgress(scroll, sequence);
+        if (sequence !== this._renderSequence) return;
+        const scrollTop = root.scrollTop;
+        root.empty();
+        root.appendChild(scroll);
+        root.scrollTop = scrollTop;
     }
     async _buildAchievementProgress(container, sequence) {
         const evidence = this.plugin.runState.achievementEvidence;
@@ -1931,6 +2047,19 @@ class CommandSuggestModal extends FuzzySuggestModal {
     getItems() { return this.app.commands.listCommands(); }
     getItemText(command) { return command.name; }
     onChooseItem(command) { this.onPick(command); }
+}
+
+class QuickCheckinModal extends FuzzySuggestModal {
+    constructor(app, items, onPick) {
+        super(app);
+        this.items = items;
+        this.onPick = onPick;
+        this.setPlaceholder('Check in a sub-habit…');
+        this.emptyStateText = 'Nothing left to check in right now.';
+    }
+    getItems() { return this.items; }
+    getItemText(item) { return item.text; }
+    onChooseItem(item) { this.onPick(item); }
 }
 
 class RevisionScoreModal extends Modal {
@@ -2525,16 +2654,18 @@ class HabitRadarPlugin extends Plugin {
         this.statusBarItem = this.addStatusBarItem();
         this.statusBarItem.addClass('habit-radar-status-bar');
         this.statusBarItem.setText('Habit Radar …');
+        this.statusBarItem.addClass('mod-clickable');
+        this.registerDomEvent(this.statusBarItem, 'click', () => this._openDashboard());
         this.app.workspace.onLayoutReady(() => {
             this._refreshDashboards();
             this._refreshStatusBar();
+            if (this.settings.openDashboardOnStartup) {
+                this._openDashboard().catch(error => console.error('[HabitRadar] could not open dashboard on startup:', error));
+            }
         });
         this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
             if (leaf?.view instanceof HabitDashboardView) {
-                leaf.view._render().catch(error => {
-                    console.error('[HabitRadar] dashboard render failed:', error);
-                    new Notice('Habit Radar: could not refresh the dashboard.');
-                });
+                leaf.view.requestRender();
             } else if (leaf?.view instanceof HabitProgressView) {
                 leaf.view.refresh();
             }
@@ -2557,8 +2688,7 @@ class HabitRadarPlugin extends Plugin {
         };
         const refreshChangedHabit = file => {
             if (!file?.path || !isHabitPath(file.path)) return;
-            this._refreshDashboards();
-            this._refreshProgressViews();
+            this._queueRefresh();
         };
         this.registerEvent(this.app.vault.on('modify', refreshChangedHabit));
         this.registerEvent(this.app.vault.on('create', refreshChangedHabit));
@@ -2566,8 +2696,7 @@ class HabitRadarPlugin extends Plugin {
         this.registerEvent(this.app.metadataCache.on('changed', file => refreshChangedHabit(file)));
         this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
             if (!isHabitPath(file.path) && !isHabitPath(oldPath)) return;
-            this._refreshDashboards();
-            this._refreshProgressViews();
+            this._queueRefresh();
             this._migrateCrossHabitChainReferences(oldPath, file.path).catch(error => {
                 console.error('[HabitRadar] unable to update cross-habit chains after rename:', error);
                 new Notice('Habit Radar: could not update cross-habit chain links after rename.');
@@ -2618,6 +2747,11 @@ class HabitRadarPlugin extends Plugin {
             callback: () => this._editSubHabits(),
         });
         this.addCommand({
+            id: 'quick-check-in',
+            name: 'Check in habit…',
+            callback: () => this._openQuickCheckin(),
+        });
+        this.addCommand({
             id: 'add-water',
             name: 'Add water',
             callback: () => this._addWater(),
@@ -2636,10 +2770,12 @@ class HabitRadarPlugin extends Plugin {
             if (params.open === '1') await this._openDashboard();
         });
         this._setupNonNegotiables();
+        this._setupNudges();
         this._runDailyPython().catch(error => console.error('[HabitRadar] daily Python script check failed:', error));
     }
 
     onunload() {
+        window.clearTimeout(this._refreshTimer);
         this.achievements?.unload();
         this.statusBarItem?.remove();
         this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
@@ -3029,17 +3165,34 @@ class HabitRadarPlugin extends Plugin {
     }
 
     // Re-render every open dashboard (e.g. after a headless widget check-in).
-    _refreshDashboards() {
+    _refreshDashboards(force = false) {
         this._refreshCooldownSettingLocks();
         this._refreshStatusBar();
         for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DASHBOARD)) {
-            if (leaf.view instanceof HabitDashboardView && !leaf.view._animating) {
-                leaf.view._render().catch(error => {
-                    console.error('[HabitRadar] dashboard refresh failed:', error);
-                    new Notice('Habit Radar: could not refresh the dashboard.');
-                });
+            if (leaf.view instanceof HabitDashboardView) {
+                leaf.view.requestRender(force);
             }
         }
+    }
+
+    _updateCooldownPause(habits) {
+        _cooldownPaused = detectSlump(habits);
+        if (this.settings.pauseCooldownInSlump === false) return;
+        if (Boolean(this.runState.cooldownPaused) === _cooldownPaused) return;
+        this.runState.cooldownPaused = _cooldownPaused;
+        this._saveAll().catch(error => console.error('[HabitRadar] could not save cooldown pause state:', error));
+        new Notice(_cooldownPaused
+            ? 'Habit Radar: evening cooldown paused. No full day in over a week, so check-ins stay open tonight. Complete every scheduled habit in a day to bring cooldown back.'
+            : 'Habit Radar: full day completed. Evening cooldown is back on.', 10000);
+        this._refreshCooldownSettingLocks();
+    }
+
+    _queueRefresh() {
+        window.clearTimeout(this._refreshTimer);
+        this._refreshTimer = window.setTimeout(() => {
+            this._refreshDashboards();
+            this._refreshProgressViews();
+        }, 250);
     }
 
     _refreshProgressViews() {
@@ -3067,6 +3220,7 @@ class HabitRadarPlugin extends Plugin {
             await this.metadataReady;
             const today = hrNow().format(DATE_FMT);
             const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups, today);
+            this._updateCooldownPause(habits);
             const scheduled = habits.filter(habit => habit.todayActive);
             const completed = scheduled.filter(habit => habit.doneToday).length;
             const percentage = scheduled.length ? Math.round(completed / scheduled.length * 100) : 0;
@@ -3086,12 +3240,42 @@ class HabitRadarPlugin extends Plugin {
         }
     }
 
-    _notifyCheckin(title, description) {
+    _notifyCheckin(title, description, undo = null) {
         if (this.achievements) {
-            this.achievements.notify(title, description);
+            this.achievements.notify(title, description, undo);
             return;
         }
-        new Notice(`${title}\n${description}`, 5000);
+        if (undo) this._showNudge([title, description], [{ text: 'Undo', run: undo }], 6000);
+        else new Notice(`${title}\n${description}`, 5000);
+    }
+
+    // Restores the habit note to its state before a check-in. Achievement unlocks
+    // already announced are kept.
+    async _undoCheckin(h, before, finished) {
+        const payload = habitPersistPayload(h, before);
+        // Write directly: persistHabit merges completion bitmaps, which would keep today's mark.
+        let stale = false;
+        const ok = await safeProcessFrontMatter(this.app, h.file, fm => {
+            // Refuse if another check-in on this habit has landed since.
+            const current = Array.isArray(fm.slotsDoneToday) ? fm.slotsDoneToday.length : 0;
+            if (current !== before.slotsDoneToday.length + 1) { stale = true; return; }
+            Object.assign(fm, payload);
+        });
+        if (ok && stale) {
+            new Notice(`Habit Radar: ${h.label} changed since that check-in, so it was not undone.`);
+            return;
+        }
+        if (!ok) {
+            new Notice('Habit Radar: could not undo the check-in.');
+            return;
+        }
+        if (finished) {
+            this._releaseDailyCompletion(h.file.path, h.todayKey);
+            await this._saveAll();
+        }
+        await this.saveHabitBackup(h.file.path, habitBackupPayload(h, before));
+        this._refreshDashboards(true);
+        new Notice(`Habit Radar: check-in undone for ${h.label}.`, 3000);
     }
 
     async _migrateCrossHabitChainReferences(oldPath, newPath) {
@@ -3176,6 +3360,10 @@ class HabitRadarPlugin extends Plugin {
             }
         }
 
+        return this._performCheckin(habits, h, idx);
+    }
+
+    async _performCheckin(habits, h, idx, penalty = false) {
         const slot = h.slots[idx] ?? h.slots[0] ?? { type: 'any' };
 
         if (this._widgetGuard.has(h.file.path)) return false;
@@ -3207,12 +3395,13 @@ class HabitRadarPlugin extends Plugin {
                 }.`);
                 return false;
             }
+            const before = snapshotLiveState(liveState);
             liveState.slotsDoneToday.push(key);
 
             const chainMult = chainMultiplier(slot, idx);
             const isFinishing = liveState.slotsDoneToday.length >= h.timesPerDay;
             const comboBonus = this._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
-            const reward = applyCheckin(h, liveState, false, this._waterMultiplier(), chainMult, comboBonus, this._revisionMultiplier());
+            const reward = applyCheckin(h, liveState, penalty, this._waterMultiplier(), chainMult, comboBonus, this._revisionMultiplier());
             const { earned, finished } = reward;
             const ok = await persistHabit(this.app, h.file, habitPersistPayload(h, liveState));
             if (!ok) {
@@ -3230,7 +3419,8 @@ class HabitRadarPlugin extends Plugin {
             const progress = finished ? '✓' : `${liveState.slotsDoneToday.length}/${h.timesPerDay}`;
             const milestone = reward.achievement ? ` · 🏅 ${reward.achievement}-day streak` : '';
             const levelUp = reward.leveledUp ? ` · Level up: Lv${liveState.monthlyLevel}` : '';
-            this._notifyCheckin(`${h.icon} ${label}`, `+${earned.toFixed(1)} XP (${formatXPBreakdown(reward)}) · ${progress}${milestone}${levelUp}`);
+            this._notifyCheckin(`${h.icon} ${label}`, `+${earned.toFixed(1)} XP (${formatXPBreakdown(reward)}) · ${progress}${milestone}${levelUp}`,
+                () => this._undoCheckin(h, before, finished));
             return true;
         } finally {
             this._widgetGuard.delete(h.file.path);
@@ -3740,6 +3930,183 @@ class HabitRadarPlugin extends Plugin {
         return { items, done: due.filter(item => item.done).length, total: due.length };
     }
 
+    // ── Nudges: reminders, at-risk warnings, quick check-in ─────────
+    _globalDoneKeys(habits) {
+        const keys = new Set();
+        habits.forEach(habit => habit.slots.forEach((slot, index) => {
+            if (habit.slotsDoneToday.includes(slotKey(slot, index))) keys.add(habitSlotRef(habit, slot, index));
+        }));
+        return keys;
+    }
+
+    _checkinCandidates(habits) {
+        const globalDoneKeys = this._globalDoneKeys(habits);
+        const candidates = [];
+        for (const h of habits) {
+            if (!h.todayActive || h.doneToday) continue;
+            const done = new Set(h.slotsDoneToday);
+            h.slots.forEach((slot, idx) => {
+                if (done.has(slotKey(slot, idx))) return;
+                const gate = fullSlotGate(h, slot, idx, done, this.settings, globalDoneKeys);
+                if (!gate.allowed) return;
+                candidates.push({ h, slot, idx, penalty: gate.penalty, name: slot.name || `part ${idx + 1}` });
+            });
+        }
+        return candidates;
+    }
+
+    async _checkinSlotById(path, slotId) {
+        await this.metadataReady;
+        const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
+        const match = this._checkinCandidates(habits).find(c => c.h.file.path === path && c.slot.id === slotId);
+        if (!match) {
+            new Notice('Habit Radar: that sub-habit is already done or not available right now.');
+            return false;
+        }
+        return this._performCheckin(habits, match.h, match.idx, match.penalty);
+    }
+
+    async _openQuickCheckin() {
+        await this.metadataReady;
+        const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
+        const nn = new Set(this.settings.nonNegotiables || []);
+        const items = this._checkinCandidates(habits).map(c => {
+            const tags = [];
+            if (nn.has(`${c.h.file.path}::${c.slot.id}`) || nn.has(`${c.h.file.path}::${c.idx}`)) tags.push('non-negotiable');
+            if (c.slot.type === 'point' || c.slot.type === 'range') tags.push(c.slot.raw);
+            if (c.penalty) tags.push('outside window, no streak bonus');
+            return { ...c, text: `${c.h.icon} ${c.h.label} · ${c.name}${tags.length ? ` (${tags.join(', ')})` : ''}` };
+        });
+        if (!items.length) {
+            new Notice(isInCooldown(this.settings)
+                ? 'Habit Radar: cooldown is active, nothing can be checked in now.'
+                : 'Habit Radar: everything available today is done. 🎉');
+            return;
+        }
+        new QuickCheckinModal(this.app, items, item => {
+            this._checkinSlotById(item.h.file.path, item.slot.id).catch(error => {
+                console.error('[HabitRadar] quick check-in failed:', error);
+                new Notice('Habit Radar: could not check in.');
+            });
+        }).open();
+    }
+
+    _showNudge(lines, actions, timeout = 10000) {
+        const frag = document.createDocumentFragment();
+        lines.forEach((line, i) => {
+            const el = document.createElement('div');
+            el.className = i === 0 ? 'habit-nudge-title' : 'habit-nudge-line';
+            el.textContent = line;
+            frag.appendChild(el);
+        });
+        const row = document.createElement('div');
+        row.className = 'habit-nudge-actions';
+        frag.appendChild(row);
+        const notice = new Notice(frag, timeout);
+        actions.forEach(({ text, run }) => {
+            const button = document.createElement('button');
+            button.className = 'habit-nudge-button';
+            button.textContent = text;
+            button.addEventListener('click', event => {
+                event.stopPropagation();
+                notice.hide();
+                Promise.resolve().then(run).catch(error => {
+                    console.error('[HabitRadar] nudge action failed:', error);
+                    new Notice('Habit Radar: could not complete that action.');
+                });
+            });
+            row.appendChild(button);
+        });
+        return notice;
+    }
+
+    _setupNudges() {
+        const tick = () => this._nudgeTick().catch(err => console.error('[HabitRadar] nudge check failed:', err));
+        this.registerInterval(window.setInterval(tick, 60000));
+        const startup = window.setTimeout(tick, 15000);
+        this.register(() => window.clearTimeout(startup));
+    }
+
+    async _nudgeTick() {
+        if (!this.settings.remindersEnabled && !this.settings.atRiskWarningsEnabled) return;
+        await this.metadataReady;
+        const today = hrNow().format(DATE_FMT);
+        const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups, today);
+        let changed = false;
+        if (this.settings.remindersEnabled) changed = this._remindDueSlots(habits, today) || changed;
+        if (this.settings.atRiskWarningsEnabled) changed = this._warnAtRisk(habits, today) || changed;
+        if (changed) await this._saveAll();
+    }
+
+    _remindDueSlots(habits, today) {
+        if (this.runState.reminderDate !== today || !Array.isArray(this.runState.remindedSlots)) {
+            this.runState.reminderDate = today;
+            this.runState.remindedSlots = [];
+        }
+        const reminded = new Set(this.runState.remindedSlots);
+        const due = this._checkinCandidates(habits).filter(c =>
+            (c.slot.type === 'point' || c.slot.type === 'range')
+            && getSlotState(c.slot).state === 'active'
+            && !reminded.has(`${c.h.file.path}::${c.slot.id}`));
+        if (!due.length) return false;
+        due.forEach(c => this.runState.remindedSlots.push(`${c.h.file.path}::${c.slot.id}`));
+        const openDashboard = { text: 'Open dashboard', run: () => this._openDashboard() };
+        if (due.length <= 2) {
+            due.forEach(c => this._showNudge(
+                [`⏰ ${c.h.icon} ${c.h.label} · ${c.name}`, `Its window is open now (${c.slot.raw}).`],
+                [{ text: 'Check in', run: () => this._checkinSlotById(c.h.file.path, c.slot.id) }, openDashboard],
+            ));
+        } else {
+            this._showNudge(
+                [`⏰ ${due.length} sub-habits are due now`, due.map(c => `${c.h.icon} ${c.name}`).join(' · ')],
+                [{ text: 'Check in…', run: () => this._openQuickCheckin() }, openDashboard],
+            );
+        }
+        return true;
+    }
+
+    _warnAtRisk(habits, today) {
+        const s = this.settings;
+        if (this.runState.atRiskWarnedDate === today || !isValidTime(s.cooldownStart)) return false;
+        const lead = Math.min(Math.max(Number(s.atRiskLeadMins) || 0, 5), 240);
+        const [ch, cm] = s.cooldownStart.split(':').map(Number);
+        const now = hrNow();
+        const start = now.clone().startOf('day').add(ch, 'hours').add(cm, 'minutes');
+        const warnFrom = start.clone().subtract(lead, 'minutes');
+        // Only evening cooldowns: an after-midnight start would warn about a day that has just begun.
+        if (warnFrom.hours() < 12 || now.isBefore(warnFrom) || now.isSameOrAfter(start)) return false;
+        this.runState.atRiskWarnedDate = today;
+
+        const pendingNn = this._nonNegotiableStatus(habits).items
+            .filter(item => !item.notDue && !item.done && !item.missing);
+        const xpAtStake = habits
+            .filter(h => h.xpTodayDate === today)
+            .reduce((sum, h) => sum + (Number(h.xpToday) || 0), 0);
+        const streaks = habits
+            .filter(h => h.todayActive && !h.doneToday && h.streak > 0)
+            .sort((a, b) => b.streak - a.streak);
+        if (!pendingNn.length && !streaks.length) return true;
+
+        const minsLeft = Math.max(1, start.diff(now, 'minutes'));
+        const lines = [isCooldownPaused(s)
+            ? `⚠️ Evening check: ${formatCountdown(minsLeft)} until the usual cooldown`
+            : `⚠️ Cooldown starts ${formatCountdown(minsLeft)}`];
+        if (pendingNn.length) {
+            lines.push(`Non-negotiables left: ${pendingNn.map(item => item.label).join(', ')}`
+                + (xpAtStake > 0 ? ` (${xpAtStake.toFixed(1)} XP at stake)` : ''));
+        }
+        if (streaks.length) {
+            const shown = streaks.slice(0, 4).map(h => `🔥${h.streak} ${h.icon} ${h.label}`);
+            if (streaks.length > 4) shown.push(`+${streaks.length - 4} more`);
+            lines.push(`Streaks at risk: ${shown.join(' · ')}`);
+        }
+        this._showNudge(lines, [
+            { text: 'Check in…', run: () => this._openQuickCheckin() },
+            { text: 'Open dashboard', run: () => this._openDashboard() },
+        ], 30000);
+        return true;
+    }
+
     // ── Non-negotiables ────────────────────────────────────────────
     _setupNonNegotiables() {
         const tick = () => this._enforceNonNegotiables().catch(err => console.error('[HabitRadar] non-negotiable check failed:', err));
@@ -3955,6 +4322,17 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     });
             });
 
+        new Setting(containerEl)
+            .setName('Pause cooldown during slumps')
+            .setDesc('If no day in the past week had every scheduled habit completed, keep check-ins open in the evening until you complete a full day again.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.pauseCooldownInSlump !== false)
+                .onChange(async value => {
+                    this.plugin.settings.pauseCooldownInSlump = value;
+                    await this.plugin.saveSettings();
+                    this.plugin._refreshDashboards();
+                }));
+
         containerEl.createEl('h3', { text: 'Water system' });
         new Setting(containerEl)
             .setName('Enable water bonus')
@@ -4071,6 +4449,53 @@ class HabitRadarSettingTab extends PluginSettingTab {
                         return;
                     }
                     this.plugin.settings.revisionErrorLogPath = path || DEFAULT_SETTINGS.revisionErrorLogPath;
+                    await this.plugin.saveSettings();
+                }));
+
+        containerEl.createEl('h3', { text: 'Reminders' });
+        new Setting(containerEl)
+            .setName('Sub-habit reminders')
+            .setDesc('Show a notice with a check-in button when a timed sub-habit\'s window opens. Each sub-habit is reminded once per day.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.remindersEnabled)
+                .onChange(async value => {
+                    this.plugin.settings.remindersEnabled = value;
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(containerEl)
+            .setName('At-risk warnings')
+            .setDesc('Before cooldown starts, warn about unfinished non-negotiables (and the XP at stake) and streaks that would break.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.atRiskWarningsEnabled)
+                .onChange(async value => {
+                    this.plugin.settings.atRiskWarningsEnabled = value;
+                    await this.plugin.saveSettings();
+                    this.display();
+                }));
+
+        if (this.plugin.settings.atRiskWarningsEnabled) {
+            new Setting(containerEl)
+                .setName('Warning lead time (minutes)')
+                .setDesc('How long before cooldown starts to show the at-risk warning (5–240).')
+                .addText(text => text
+                    .setPlaceholder('30')
+                    .setValue(String(this.plugin.settings.atRiskLeadMins))
+                    .onChange(async value => {
+                        const mins = Number(value);
+                        if (!Number.isInteger(mins) || mins < 5 || mins > 240) return;
+                        this.plugin.settings.atRiskLeadMins = mins;
+                        await this.plugin.saveSettings();
+                    }));
+        }
+
+        new Setting(containerEl)
+            .setName('Open dashboard on startup')
+            .setDesc('Reveal the habit dashboard when the vault opens. Clicking the status bar count also opens it.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.openDashboardOnStartup)
+                .onChange(async value => {
+                    this.plugin.settings.openDashboardOnStartup = value;
                     await this.plugin.saveSettings();
                 }));
 
@@ -4642,7 +5067,7 @@ class Achievements {
     enqueue(a){ this.queue.push(a); if(!this.busy) this.next(); }
     next(){ const a=this.queue.shift(); if(!a){this.busy=false;return;} this.busy=true; this.toast(a); setTimeout(()=>this.next(),900); }
 
-    notify(title, description) {
+    notify(title, description, undo = null) {
         const el = document.createElement('div');
         el.className = 'hra-toast hra-toast-checkin in';
         el.setAttribute('role', 'status');
@@ -4662,12 +5087,27 @@ class Achievements {
                 text.appendChild(line);
             });
         el.append(icon, text);
-        this.wrap.appendChild(el);
-        window.setTimeout(() => {
+        const dismiss = () => {
+            if (!el.isConnected || el.classList.contains('out')) return;
             el.classList.remove('in');
             el.classList.add('out');
             window.setTimeout(() => el.remove(), 360);
-        }, 4200);
+        };
+        if (undo) {
+            const button = document.createElement('button');
+            button.className = 'hra-undo';
+            button.textContent = 'Undo';
+            button.addEventListener('click', () => {
+                dismiss();
+                Promise.resolve().then(undo).catch(error => {
+                    console.error('[HabitRadar] undo failed:', error);
+                    new Notice('Habit Radar: could not undo the check-in.');
+                });
+            }, { once: true });
+            el.appendChild(button);
+        }
+        this.wrap.appendChild(el);
+        window.setTimeout(dismiss, undo ? 6000 : 4200);
     }
 
     toast(a){

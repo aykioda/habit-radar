@@ -10,7 +10,10 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
 - Sub-habits, including cross-habit chain prerequisites, selectable days of the week, and actions that open a URL, note, or Obsidian command.
 - Sub-habit settings autosave as you edit, with one save status for the editor.
-- Today's completed/scheduled habit count in Obsidian's status bar.
+- Today's completed/scheduled habit count in Obsidian's status bar; click it to open the dashboard.
+- Reminders when a timed sub-habit's window opens, with a one-click check-in button.
+- An at-risk warning before cooldown starts, listing unfinished non-negotiables (with the XP at stake) and streaks that would break.
+- A **Check in habit…** command for checking in any available sub-habit from the command palette or a hotkey.
 - Per-habit and overall streaks and completion history.
 - Monthly XP and levels, with lifetime XP tracked separately.
 - XP bonuses for streaks, water, chain progress, and daily habit-completion combos. Random rewards can also add XP.
@@ -18,7 +21,9 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
-- Expanded habit cards stay open while pressed and collapse 100 ms after the pointer leaves.
+- Click a habit row (or press Enter) to expand it; click outside, press Escape, or use ✕ to close it. Tap the check-in pill on the row to check in the next sub-habit without expanding.
+- Every check-in notification has an **Undo** button for a few seconds.
+- Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.
 
 ## Installation
@@ -86,12 +91,25 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 
 - **Open Habit Dashboard** — open today's habit dashboard.
 - **Open Statistics and Achievement Progress** — open the separate statistics and achievement progress page.
+- **Check in habit…** — pick any sub-habit that can be checked in right now and check it in without opening the dashboard. Assign it a hotkey for one-keystroke check-ins.
 - **Toggle Flex Mode** — enable or disable Flex Mode, which allows timed habits outside their normal time window.
 - **Edit sub-habits (all habits)** — add, remove, reorder, or configure sub-habits across habit notes.
 - **Add water** — add the configured water amount to today's daily note.
 - **Add revision score** — record a score and, for missed marks, log topics and corrections.
 - **Open achievement graph** — view the achievement tree.
 - **Re-check achievements now** — re-evaluate achievement progress.
+
+## Slump mode
+
+If none of today and the previous seven days had every scheduled habit completed, Habit Radar pauses the evening cooldown: habit cards stay visible and check-ins stay open after the cooldown start time. Completing every scheduled habit in a single day brings cooldown back. A notice appears when the pause starts and ends, and the dashboard shows a banner during cooldown hours. Days before a habit note was created are not counted, so a new setup is not treated as a slump. The non-negotiable XP penalty still applies. Turn this off with **Pause cooldown during slumps** under **Habit system** settings.
+
+## Reminders
+
+Under **Settings → Habit Radar Settings → Reminders**:
+
+- **Sub-habit reminders** (on by default) shows a notice when a timed sub-habit's window opens, with **Check in** and **Open dashboard** buttons. Each sub-habit is reminded at most once per day, including across restarts; when more than two are due at once, they are grouped into one notice.
+- **At-risk warnings** (on by default) shows one notice per day, **Warning lead time** minutes (30 by default) before cooldown starts, if any scheduled non-negotiables are unfinished or any active streak has not been completed today. Warnings only apply to evening cooldowns, where the warning time falls after noon.
+- **Open dashboard on startup** (off by default) reveals the dashboard when the vault opens.
 
 ## Water tracking
 
