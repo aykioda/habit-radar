@@ -33,7 +33,6 @@ body {
   --hr-border:        var(--background-modifier-border, rgba(0, 0, 0, .10));
 }
 
-
 /* ── Dashboard shell ────────────────────────────────────────── */
 .habit-dashboard-view {
   display: flex;
@@ -415,131 +414,6 @@ body {
   font-size: 12px;
 }
 
-/* ── Streak and XP highlight ───────────────────────────────── */
-.habit-streak-bar {
-  display: grid;
-  gap: 5px;
-  margin-top: 10px;
-}
-
-.hr-streak-highlight {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 0;
-}
-
-.hr-streak-icon {
-  display: none;
-  color: var(--hr-accent);
-  font-size: 14px;
-}
-
-.hr-streak-copy {
-  display: flex;
-  align-items: baseline;
-  flex: 1;
-  gap: 7px;
-}
-
-.hr-streak-copy strong {
-  color: var(--hr-text);
-  font-size: 12px;
-}
-
-.hr-streak-copy span {
-  color: var(--hr-text-muted);
-  font-size: 9px;
-}
-
-.hr-streak-percent {
-  color: var(--hr-accent);
-  font-size: 10px;
-  font-weight: 800;
-}
-
-.hr-dashboard-xp {
-  padding: 5px 0;
-}
-
-.habit-dashboard-scroll > .hr-dashboard-xp {
-  margin-bottom: 2px;
-}
-
-.hsb-overall-label {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--hr-accent);
-  letter-spacing: .03em;
-}
-
-.hsb-overall-bg {
-  height: 5px;
-  border-radius: 3px;
-  background: var(--hr-track);
-  overflow: hidden;
-}
-
-.hsb-overall-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--hr-accent), var(--hr-accent-2));
-  transition: width .4s ease;
-}
-
-.hsb-monthly-label {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--hr-text-muted);
-  letter-spacing: .03em;
-  margin-top: 2px;
-}
-
-.hsb-monthly-label.hsb-xp-primary {
-  font-size: 12px;
-  color: var(--hr-accent);
-}
-
-.hsb-monthly-bg {
-  height: 9px;
-  border-radius: 3px;
-  background: var(--hr-track);
-  overflow: hidden;
-  margin-top: 2px;
-}
-
-.hsb-monthly-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--hr-accent-2);
-  transition: width .4s ease;
-}
-
-.hsb-lifetime-label {
-  font-size: 9px;
-  color: var(--hr-text-faint);
-  margin-top: 2px;
-}
-
-.hsb-nn-risk {
-  color: var(--hr-danger);
-  font-size: 10px;
-  font-weight: 700;
-  margin-top: 3px;
-}
-
-.hsb-water-add {
-  align-self: flex-start;
-  margin-top: 3px;
-  border: 1px solid var(--hr-border);
-  border-radius: 999px;
-  background: var(--hr-surface-2);
-  color: var(--hr-text);
-  padding: 2px 8px;
-  font-size: 10px;
-  cursor: pointer;
-}
-
 /* ── Section labels ─────────────────────────────────────────── */
 .habit-section-label {
   font-size: 10px;
@@ -549,53 +423,6 @@ body {
   color: var(--text-muted);
   padding: 10px 2px 4px;
   margin-top: 4px;
-}
-
-/* ── Timeless wrapper ───────────────────────────────────────── */
-.habit-timeless-wrapper {
-  position: relative;
-  height: 68px;
-  min-height: 68px;
-  margin-bottom: 2px;
-  contain: layout;
-  box-sizing: border-box;
-  transition: height .16s ease;
-}
-
-.habit-timeless-compact-wrap {
-  position: absolute;
-  inset: 0;
-  transition: opacity .12s ease, visibility 0s linear;
-  overflow: visible;
-  opacity: 1;
-}
-
-.habit-timeless-compact-wrap.hidden {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition-delay: 0s, .12s;
-}
-
-.habit-timeless-expand-wrap {
-  position: absolute;
-  inset: 0 -4px auto;
-  z-index: 2;
-  overflow: visible;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translateY(-3px) scale(.985);
-  transform-origin: top center;
-  transition: opacity .12s ease, transform .12s ease, visibility 0s linear .12s;
-}
-
-.habit-timeless-expand-wrap.visible {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: translateY(0) scale(1);
-  transition-delay: 0s;
 }
 
 /* ── Compact row ────────────────────────────────────────────── */
@@ -643,12 +470,6 @@ body {
   align-items: center;
   gap: 7px;
   min-width: 0;
-}
-
-.habit-row-dimmed {
-  opacity: .35;
-  filter: saturate(.25);
-  pointer-events: none;
 }
 
 .habit-compact-label {
@@ -701,23 +522,12 @@ body {
   flex: 0 0 auto;
 }
 
-.habit-dashboard-view .habit-timeless-wrapper {
-  min-height: 68px;
-}
-
 /* ── Countdown + slot labels ────────────────────────────────── */
 .habit-countdown {
   font-size: 10px;
   color: var(--hr-text-muted);
   font-weight: 500;
   white-space: nowrap;
-}
-
-.habit-slot-label {
-  font-size: 10px;
-  color: var(--hr-accent);
-  font-weight: 600;
-  margin-top: 4px;
 }
 
 /* ── Expanded card ──────────────────────────────────────────── */
@@ -737,37 +547,13 @@ body {
   box-shadow: 0 10px 28px rgba(0, 0, 0, .28);
 }
 
-.habit-info-panel .habit-info-title {
-  margin-bottom: 1px;
-}
-
-.habit-card-close {
-  margin-left: auto;
-  border: 1px solid var(--hr-border);
-  border-radius: 999px;
-  padding: 3px 8px;
-  background: var(--hr-surface-2);
-  color: var(--hr-text-muted);
-  font-size: 10px;
-  cursor: pointer;
-}
-
 .subchip-non-negotiable {
   border-color: color-mix(in srgb, var(--hr-warn) 45%, var(--hr-border));
 }
 
 @media (hover: hover) and (pointer: fine) {
   .habit-card:hover { box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
-  .habit-card.habit-card-shaded:hover { opacity: .75; filter: saturate(.6); }
-}
-
-.habit-card.habit-card-shaded {
-  opacity: .55;
-  filter: saturate(.4);
-}
-
-.habit-card-inner {
-  padding: 14px;
+  
 }
 
 .hr-daily-completion {
@@ -832,132 +618,6 @@ body {
   font-size: 9px;
 }
 
-/* Flip animation */
-.habit-card-flip {
-  animation: card-flip-forward .3s ease-in forwards;
-}
-
-.habit-card-flip-back {
-  animation: card-flip-back .4s ease-out forwards;
-}
-
-@keyframes card-flip-forward {
-  0% {
-    transform: rotateX(0deg) scale(1);
-  }
-
-  100% {
-    transform: rotateX(90deg) scale(1.05);
-  }
-}
-
-@keyframes card-flip-back {
-  0% {
-    transform: rotateX(90deg) scale(1.05);
-  }
-
-  60% {
-    transform: rotateX(-8deg) scale(1.02);
-  }
-
-  80% {
-    transform: rotateX(4deg) scale(1.01);
-  }
-
-  100% {
-    transform: rotateX(0deg) scale(1);
-  }
-}
-
-.habit-card-done-face {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 80px;
-  font-size: 24px;
-  font-weight: 800;
-  color: var(--hr-accent);
-  letter-spacing: .05em;
-}
-
-.habit-card-collapsing {
-  animation: card-collapse .5s ease forwards;
-  overflow: hidden;
-}
-
-@keyframes card-collapse {
-  0% {
-    max-height: 300px;
-    opacity: 1;
-    margin-bottom: 10px;
-  }
-
-  100% {
-    max-height: 0;
-    opacity: 0;
-    margin-bottom: 0;
-  }
-}
-
-/* ── Info panel ─────────────────────────────────────────────── */
-.habit-info-panel {
-  display: grid;
-  width: 100%;
-  grid-template-columns: 68px minmax(0, 1fr);
-  align-items: start;
-  gap: 10px 12px;
-  padding: 4px 0;
-}
-
-.habit-info-title {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  gap: 8px;
-  color: var(--hr-text);
-  font-size: 14px;
-}
-
-.habit-dashboard-view .habit-info-panel {
-  gap: 10px 12px;
-}
-/* The icon column and two subtask columns form the expanded card's three parts. */
-.habit-info-left {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  grid-column: 1;
-  grid-row: 2;
-  width: 100%;
-}
-/* Subtask checklist fills the expanded card below its summary. */
-.habit-info-right {
-  grid-column: 2;
-  grid-row: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 7px;
-  min-width: 0;
-  width: 100%;
-}
-
-.habit-subtasks-heading {
-  color: var(--hr-text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-}
-.habit-warn {
-  font-size: 9px;
-  font-weight: 600;
-  color: var(--hr-warn);
-  text-align: center;
-}
-.habit-ring-click { cursor: pointer; }
-
 .habit-ring-wrap {
   position: relative;
   flex-shrink: 0;
@@ -982,33 +642,6 @@ body {
   pointer-events: none;
 }
 
-.habit-ring-lvl {
-  position: absolute;
-  bottom: -4px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--hr-accent);
-  background: var(--hr-surface);
-  padding: 1px 5px;
-  border-radius: 6px;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.habit-ring-lifetime {
-  position: absolute;
-  bottom: -17px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 7px;
-  font-weight: 600;
-  color: var(--hr-text-faint);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
 .habit-ring-sm {
   width: 36px !important;
   height: 36px !important;
@@ -1020,21 +653,7 @@ body {
   height: 36px !important;
 }
 
-.habit-ring-sm .habit-ring-lvl {
-  display: none;
-}
-
-.habit-streak-line {
-  font-size: 13px;
-  color: var(--hr-text-muted);
-}
-
-.habit-streak-line .streak-val {
-  color: var(--hr-accent);
-  font-weight: 600;
-}
-
-/* ── Expanded sub-habit checklist ────────────────────────────── */
+/* ── Sub-habit checklist ─────────────────────────────────────── */
 .habit-subchips {
   display: flex;
   flex-direction: column;
@@ -1200,26 +819,6 @@ body {
   opacity: 0;
 }
 
-.habit-xp-toast-global {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 12px;
-  font-weight: 700;
-  pointer-events: none;
-  z-index: 9999;
-  background: rgba(20, 20, 20, .85);
-  border-radius: 8px;
-  padding: 3px 10px;
-  white-space: nowrap;
-  opacity: 1;
-  transition: opacity .9s ease;
-}
-
-.habit-xp-toast-global.fade {
-  opacity: 0;
-}
-
 /* ── Banners ────────────────────────────────────────────────── */
 .habit-cooldown-banner {
   margin: 0 0 9px;
@@ -1241,22 +840,6 @@ body {
   color: var(--hr-accent);
   font-size: 12px;
   font-weight: 700;
-}
-
-/* ── Misc buttons ───────────────────────────────────────────── */
-.hr-icon-btn {
-  background: none;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  color: var(--text-muted);
-  cursor: pointer;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  transition: all .15s;
 }
 
 /* ── Animations ─────────────────────────────────────────────── */
@@ -1423,234 +1006,6 @@ body {
 /* ── Sub-habit action affordance + overdue accent ───────────── */
 .habit-overdue .habit-compact-row { box-shadow: inset 2px 0 0 var(--hr-warn); }
 
-/* ── Water bonus bar (streak bar) ───────────────────────────── */
-.hsb-water-label {
-  font-size: 10px;
-  color: var(--hr-text-muted);
-  margin-top: 4px;
-}
-.hsb-water-label.hsb-water-on { color: var(--hr-accent); font-weight: 700; }
-.hsb-water-bg {
-  height: 4px;
-  border-radius: 3px;
-  background: var(--hr-track);
-  overflow: hidden;
-  margin-top: 2px;
-}
-.hsb-water-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--hr-accent-2);
-  transition: width .4s ease;
-}
-
-/* ── Non-negotiable progress bar (streak bar) ───────────────── */
-.hsb-nn-label {
-  font-size: 10px;
-  color: var(--hr-text-muted);
-  margin-top: 4px;
-}
-.hsb-nn-label.hsb-nn-on { color: var(--hr-accent); font-weight: 700; }
-.hsb-nn-bg {
-  height: 4px;
-  border-radius: 3px;
-  background: var(--hr-track);
-  overflow: hidden;
-  margin-top: 2px;
-}
-.hsb-nn-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--hr-accent);
-  transition: width .4s ease;
-}
-.hsb-nn-fill-warn { background: var(--hr-danger); }
-
-/* ── Sub-habit weekly timeline (editor) ──────────────────────── */
-.hr-subhabit-timeline-actions {
-  margin: 0 0 8px;
-}
-
-.hr-subhabit-timeline {
-  margin: 6px 0 20px;
-  border: 1px solid var(--hr-border);
-  border-radius: 10px;
-  background: var(--hr-surface);
-  overflow: hidden;
-}
-
-.hr-subhabit-timeline-scroll {
-  max-height: 560px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-.hr-subhabit-timeline-grid {
-  display: grid;
-  grid-template-columns: 62px repeat(7, minmax(96px, 1fr));
-  min-width: 770px;
-}
-
-.hr-subhabit-timeline-header,
-.hr-subhabit-anytime-row,
-.hr-subhabit-timeline-body {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: 62px repeat(7, minmax(96px, 1fr));
-}
-
-.hr-subhabit-timeline-header {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  border-bottom: 1px solid var(--hr-border);
-  background: var(--background-secondary);
-}
-
-.hr-subhabit-time-heading,
-.hr-subhabit-day-heading {
-  padding: 8px 6px;
-  color: var(--hr-text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.hr-subhabit-day-heading {
-  border-left: 1px solid var(--hr-border);
-}
-
-.hr-subhabit-anytime-row {
-  border-bottom: 1px solid var(--hr-border);
-  background: var(--background-primary);
-}
-
-.hr-subhabit-anytime-cell {
-  display: flex;
-  min-height: 34px;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px;
-  border-left: 1px solid var(--hr-border);
-}
-
-.hr-subhabit-timeline-body {
-  align-items: start;
-}
-
-.hr-subhabit-time-axis,
-.hr-subhabit-day-lane {
-  height: 1152px;
-}
-
-.hr-subhabit-time-axis {
-  display: flex;
-  flex-direction: column;
-}
-
-.hr-subhabit-time-axis span {
-  box-sizing: border-box;
-  height: 48px;
-  padding: 3px 8px 0 0;
-  border-top: 1px solid var(--hr-border);
-  color: var(--hr-text-faint);
-  font-size: 9px;
-  text-align: right;
-}
-
-.hr-subhabit-day-lane {
-  position: relative;
-  border-left: 1px solid var(--hr-border);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 47px,
-    var(--hr-border) 47px,
-    var(--hr-border) 48px
-  );
-}
-
-.hr-subhabit-event {
-  position: absolute;
-  z-index: 1;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-  box-sizing: border-box;
-  overflow: hidden;
-  padding: 3px 5px;
-  border-left: 3px solid var(--hr-accent);
-  border-radius: 4px;
-  background: var(--hr-surface-2);
-  color: var(--hr-text);
-  font-size: 9px;
-  line-height: 1.2;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
-  transition: filter .15s ease, transform .15s ease;
-}
-
-.hr-subhabit-event:hover {
-  z-index: 2;
-  filter: brightness(1.08);
-  transform: translateY(-1px);
-}
-
-.hr-subhabit-event.is-anytime {
-  position: relative;
-  width: 100%;
-  min-height: 30px;
-}
-
-.hr-subhabit-event-time {
-  flex: 0 0 auto;
-  color: var(--hr-text-faint);
-  font-size: 8px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.hr-subhabit-event-link {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--hr-text);
-  text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hr-subhabit-event-link:hover,
-.hr-subhabit-event-link:focus-visible {
-  color: var(--hr-accent);
-  text-decoration: underline;
-}
-
-.hr-subhabit-unscheduled {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px;
-  border-top: 1px solid var(--hr-border);
-  color: var(--hr-text-muted);
-  font-size: 10px;
-}
-
-.hr-subhabit-unscheduled-entry {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: var(--hr-surface-2);
-}
-
-.hr-subhabit-unscheduled.is-invalid {
-  color: var(--hr-danger);
-}
-
 /* ── Non-negotiable picker (settings) ───────────────────────── */
 .habit-nn-list {
   display: flex;
@@ -1673,7 +1028,7 @@ body {
   .habit-compact-label:hover {
     color: var(--hr-accent);
   }
-  .habit-ring-click:hover .habit-ring-icon { transform: scale(1.08); }
+  
   .subchip-action:hover { color: var(--hr-accent); }
   .subchip-btn:hover { background: var(--hr-accent-hover); }
   .hcp-segment:hover {
@@ -1685,10 +1040,7 @@ body {
   .habit-checkin-pill:hover:not(.hcp-done) {
     border-color: var(--hr-accent);
   }
-  .hr-icon-btn:hover {
-    border-color: var(--hr-accent);
-    color: var(--hr-accent);
-  }
+  
   .habit-subedit-section > summary:hover { color: var(--hr-accent); }
 }
 
@@ -1815,8 +1167,7 @@ body {
 .habit-nudge-button:first-child { background: var(--interactive-accent); color: var(--text-on-accent); }
 
 /* ── Click-to-expand rows ── */
-.habit-timeless-compact-wrap { cursor: pointer; border-radius: var(--radius-m); }
-.habit-timeless-compact-wrap:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+
 .habit-checkin-pill.hcp-clickable { cursor: pointer; transition: transform .1s ease, filter .1s ease; }
 @media (hover: hover) and (pointer: fine) {
   .habit-checkin-pill.hcp-clickable:hover { filter: brightness(1.12); transform: scale(1.05); }

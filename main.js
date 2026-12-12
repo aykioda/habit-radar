@@ -10,7 +10,6 @@ const VIEW_TYPE_PROGRESS   = 'habit-progress-view';
 const DATE_FMT             = 'YYYY-MM-DD';
 const SLOT_BUFFER_MINS     = 5;   // grace window around a slot's edges
 const SLOT_EXPAND_MINS     = 10;  // how early a card expands before a slot starts
-const MAX_GLOBAL_TOASTS    = 8;
 const MISSED_DAYS_CAP      = 90;
 const WEEK_DAYS            = [0, 1, 2, 3, 4, 5, 6];
 const WEEK_DAY_LABELS      = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -632,8 +631,7 @@ function spawnPulse(px, py) {
     setTimeout(() => el.remove(), 500);
 }
 
-const _viewToastQueues = new WeakMap();
-function spawnXPToast(anchorEl, text, color = 'var(--hr-accent)', view = null) {
+function spawnXPToast(anchorEl, text, color = 'var(--hr-accent)') {
     const host = anchorEl?.closest?.('.habit-xp-toast-host');
     if (host) {
         const t = document.createElement('span');
@@ -643,20 +641,6 @@ function spawnXPToast(anchorEl, text, color = 'var(--hr-accent)', view = null) {
         setTimeout(() => t.classList.add('fade'), 500);
         setTimeout(() => t.remove(), 1400);
     }
-    const bar = document.querySelector('.habit-streak-bar');
-    if (!bar) return;
-    if (!_viewToastQueues.has(view)) _viewToastQueues.set(view, []);
-    const queue = _viewToastQueues.get(view);
-    if (queue.length >= MAX_GLOBAL_TOASTS) queue.shift()?.remove();
-    const rect = bar.getBoundingClientRect();
-    const g = document.createElement('div');
-    g.className = 'habit-xp-toast-global';
-    g.textContent = text;
-    g.style.cssText = `top:${rect.bottom + 4 + queue.length*24}px;color:${color};`;
-    document.body.appendChild(g);
-    queue.push(g);
-    setTimeout(() => g.classList.add('fade'), 500);
-    setTimeout(() => { g.remove(); const i = queue.indexOf(g); if (i !== -1) queue.splice(i,1); }, 1400);
 }
 
 /* ── Data layer ─────────────────────────────────────────────── */
@@ -1077,7 +1061,7 @@ function openHabitFile(app, file) {
 }
 
 /* ── Settings tab ───────────────────────────────────────────── */
-/* ── Expanded sub-habit checklist ───────────────────────────── */
+/* ── Sub-habit checklist ────────────────────────────────────── */
 function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {}) {
     const wrap    = domEl('div', 'habit-subchips habit-subtasks-list');
     const allDone = doneSlots.size >= slots.length;
@@ -1112,7 +1096,7 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
         } else if (locked) {
             chip.createEl('span', { cls: 'subchip-lock', text: '🔒' });
         } else if (onSegPress && !allDone && (!opts.canPress || opts.canPress(i))) {
-            const late = opts.penaltyFor ? opts.penaltyFor(i) : opts.penalty;
+            const late = opts.penaltyFor?.(i) ?? false;
             const btn = chip.createEl('button', { cls: 'subchip-btn', text: late ? '±' : '+' });
             btn.setAttribute('aria-label', `Check in ${name}`);
             if (late) btn.setAttribute('title', 'Late: no streak bonus');
@@ -1124,8 +1108,8 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
 
 /* ── Compact row ────────────────────────────────────────────── */
 function buildCompactRow(h, liveState, opts = {}) {
-    const { dimmed, allDone, inactive, countdown, onPill, onLabel, nonNegotiables = [] } = opts;
-    const row = domEl('div', 'habit-compact-row' + (dimmed || inactive ? ' habit-row-dimmed' : ''));
+    const { allDone, countdown, onPill, onLabel, nonNegotiables = [] } = opts;
+    const row = domEl('div', 'habit-compact-row');
     const required = new Set(nonNegotiables);
     const isRequired = h.slots.some((slot, i) =>
         required.has(`${h.file.path}::${slot.id}`) || required.has(`${h.file.path}::${i}`));
@@ -1150,31 +1134,29 @@ function buildCompactRow(h, liveState, opts = {}) {
         badge.setAttribute('aria-label', 'Non-negotiable');
     }
 
-    if (!inactive) {
-        const total    = h.timesPerDay;
-        const done     = liveState.slotsDoneToday.length;
-        const isDone   = allDone || done >= total;
-        const pillWrap = row.createEl('div', { cls: 'habit-xp-toast-host', attr: { style: 'display:flex;align-items:center;gap:4px;' } });
-        const pill     = pillWrap.createEl('div', { cls: 'habit-checkin-pill habit-pill-sm' + (isDone ? ' hcp-done' : '')
-            + (!isDone && onPill ? ' hcp-clickable' : '') });
-        if (!isDone && onPill) {
-            const next = h.slots.find((slot, i) => !liveState.slotsDoneToday.includes(slotKey(slot, i)));
-            pill.setAttribute('title', `Check in${next?.name ? `: ${next.name}` : ''}`);
-        }
+    const total    = h.timesPerDay;
+    const done     = liveState.slotsDoneToday.length;
+    const isDone   = allDone || done >= total;
+    const pillWrap = row.createEl('div', { cls: 'habit-xp-toast-host', attr: { style: 'display:flex;align-items:center;gap:4px;' } });
+    const pill     = pillWrap.createEl('div', { cls: 'habit-checkin-pill habit-pill-sm' + (isDone ? ' hcp-done' : '')
+        + (!isDone && onPill ? ' hcp-clickable' : '') });
+    if (!isDone && onPill) {
+        const next = h.slots.find((slot, i) => !liveState.slotsDoneToday.includes(slotKey(slot, i)));
+        pill.setAttribute('title', `Check in${next?.name ? `: ${next.name}` : ''}`);
+    }
 
-        for (let seg = 0; seg < total; seg++) {
-            if (seg > 0) pill.createEl('div', { cls: 'hcp-divider' });
-            const segEl = pill.createEl('div', { cls: 'hcp-segment' + (isDone ? ' hcp-done-seg' : seg < done ? ' hcp-filled' : '') });
-            if (seg === 0) {
-                if (isDone)       segEl.textContent = '✓';
-                else if (done > 0) segEl.textContent = `${done}/${total}`;
-                else {
-                    const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
-                    segEl.textContent = streak > 0 ? `+${streak}🔥` : '＋';
-                }
+    for (let seg = 0; seg < total; seg++) {
+        if (seg > 0) pill.createEl('div', { cls: 'hcp-divider' });
+        const segEl = pill.createEl('div', { cls: 'hcp-segment' + (isDone ? ' hcp-done-seg' : seg < done ? ' hcp-filled' : '') });
+        if (seg === 0) {
+            if (isDone)       segEl.textContent = '✓';
+            else if (done > 0) segEl.textContent = `${done}/${total}`;
+            else {
+                const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
+                segEl.textContent = streak > 0 ? `+${streak}🔥` : '＋';
             }
-            if (!isDone && onPill) segEl.onclick = e => { e.stopPropagation(); onPill(segEl, e, pillWrap); };
         }
+        if (!isDone && onPill) segEl.onclick = e => { e.stopPropagation(); onPill(segEl, e, pillWrap); };
     }
 
     if (countdown) {
@@ -1574,7 +1556,7 @@ class HabitDashboardView extends ItemView {
             const comboBonus = this.plugin._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
             const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus, this.plugin._revisionMultiplier());
             const { earned } = reward;
-            spawnXPToast(host ?? segEl, `+${earned.toFixed(1)} XP`, 'var(--hr-accent)', this);
+            spawnXPToast(host ?? segEl, `+${earned.toFixed(1)} XP`);
             spawnPulse(e.clientX, e.clientY);
 
             // Keep a backup snapshot for recovery if the habit note is reverted.
@@ -4242,160 +4224,6 @@ class HabitRadarSettingTab extends PluginSettingTab {
                 this.plugin._refreshDashboards();
                 this.plugin._refreshProgressViews();
             };
-        }
-    }
-
-    async renderSubHabitTimeline(containerEl) {
-        const sequence = (this._timelineSequence || 0) + 1;
-        this._timelineSequence = sequence;
-        containerEl.empty();
-        containerEl.createEl('p', { cls: 'hr-subhabit-loading', text: 'Loading weekly schedule…' });
-        const subHabits = await this.plugin.listAllSubHabits();
-        if (sequence !== this._timelineSequence) return;
-        containerEl.empty();
-        if (!subHabits.length) {
-            containerEl.createEl('p', { text: 'No sub-habits found in the selected habit folder.' });
-            return;
-        }
-
-        const weekdays = [
-            { day: 1, label: 'Mon' }, { day: 2, label: 'Tue' }, { day: 3, label: 'Wed' },
-            { day: 4, label: 'Thu' }, { day: 5, label: 'Fri' }, { day: 6, label: 'Sat' },
-            { day: 0, label: 'Sun' },
-        ];
-        const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-        const schedule = containerEl.createEl('div', { cls: 'hr-subhabit-timeline' });
-        const scroller = schedule.createEl('div', { cls: 'hr-subhabit-timeline-scroll' });
-        const grid = scroller.createEl('div', { cls: 'hr-subhabit-timeline-grid' });
-        const header = grid.createEl('div', { cls: 'hr-subhabit-timeline-header' });
-        header.createEl('div', { cls: 'hr-subhabit-time-heading', text: 'Time' });
-        weekdays.forEach(({ day, label }) => {
-            header.createEl('div', {
-                cls: 'hr-subhabit-day-heading',
-                text: label,
-                attr: { 'aria-label': dayNames[day], title: dayNames[day] },
-            });
-        });
-
-        const appendHabitLink = (parent, subHabit) => {
-            const link = parent.createEl('a', {
-                cls: 'hr-subhabit-event-link',
-                text: `${subHabit.icon} ${subHabit.habit} · ${subHabit.name}`,
-                attr: { href: '#', title: `${subHabit.habit} · ${subHabit.name}` },
-            });
-            link.onclick = event => {
-                event.preventDefault();
-                openHabitFile(this.app, subHabit.file);
-            };
-        };
-        const chainPlacements = new Map();
-        weekdays.forEach(({ day }) => {
-            const dayItems = subHabits.filter(item => item.days.includes(day));
-            const positions = new Map(dayItems
-                .filter(item => item.isTimed && !item.invalidTime)
-                .map(item => [item.key, { start: item.startMinute, end: item.endMinute }]));
-            const pending = dayItems.filter(item => item.isChain);
-            let changed = true;
-            while (changed && pending.length) {
-                changed = false;
-                for (let i = pending.length - 1; i >= 0; i--) {
-                    const item = pending[i];
-                    const previous = dayItems.find(candidate => candidate.key === item.chainAfterKey);
-                    const previousPosition = positions.get(item.chainAfterKey);
-                    if (!previous || !previousPosition) continue;
-                    const start = Math.min(previousPosition.end + 5, 24 * 60 - 45);
-                    positions.set(item.key, { start, end: Math.min(start + 45, 24 * 60) });
-                    item.chainAfterName = previous.name;
-                    pending.splice(i, 1);
-                    changed = true;
-                }
-            }
-            chainPlacements.set(day, positions);
-        });
-        const allDay = grid.createEl('div', { cls: 'hr-subhabit-anytime-row' });
-        allDay.createEl('div', { cls: 'hr-subhabit-time-heading', text: 'Any time' });
-        weekdays.forEach(({ day }) => {
-            const cell = allDay.createEl('div', { cls: 'hr-subhabit-anytime-cell' });
-            const allDayItems = subHabits
-                .filter(item => item.days.includes(day)
-                    && (!item.isTimed || item.invalidTime)
-                    && !(item.isChain && chainPlacements.get(day)?.has(item.key)));
-            const allDayByKey = new Map(allDayItems.map(item => [item.key, item]));
-            const chainDepth = (item, seen = new Set()) => {
-                if (!item.isChain || !allDayByKey.has(item.chainAfterKey) || seen.has(item.key)) return 0;
-                seen.add(item.key);
-                return 1 + chainDepth(allDayByKey.get(item.chainAfterKey), seen);
-            };
-            allDayItems.sort((a, b) => chainDepth(a) - chainDepth(b));
-            allDayItems.forEach(item => {
-                const event = cell.createEl('div', { cls: 'hr-subhabit-event is-anytime' });
-                const prerequisite = allDayByKey.get(item.chainAfterKey);
-                event.createEl('span', { cls: 'hr-subhabit-event-time',
-                    text: item.isChain ? `Chain · after ${item.chainAfterName || prerequisite?.name || 'previous sub-habit'}` : 'Any time' });
-                appendHabitLink(event, item);
-            });
-        });
-
-        const timeline = grid.createEl('div', { cls: 'hr-subhabit-timeline-body' });
-        const hourHeight = 48;
-        const timeAxis = timeline.createEl('div', { cls: 'hr-subhabit-time-axis' });
-        for (let hour = 0; hour < 24; hour++) {
-            timeAxis.createEl('span', { text: `${String(hour).padStart(2, '0')}:00` });
-        }
-        weekdays.forEach(({ day }) => {
-            const lane = timeline.createEl('div', { cls: 'hr-subhabit-day-lane' });
-            lane.setAttribute('aria-label', dayNames[day]);
-            const positions = chainPlacements.get(day);
-            const items = subHabits
-                .filter(item => item.days.includes(day)
-                    && ((item.isTimed && !item.invalidTime) || (item.isChain && positions?.has(item.key))))
-                .map(item => ({ ...item, timelineStart: positions?.get(item.key)?.start ?? item.startMinute,
-                    timelineEnd: positions?.get(item.key)?.end ?? item.endMinute }))
-                .sort((a, b) => a.timelineStart - b.timelineStart || a.name.localeCompare(b.name));
-            const laneEnds = [];
-            const positioned = items.map(item => {
-                let column = laneEnds.findIndex(end => end <= item.timelineStart);
-                if (column < 0) column = laneEnds.length;
-                laneEnds[column] = item.timelineEnd ?? item.timelineStart + 45;
-                return { item, column };
-            });
-            const columnCount = Math.max(laneEnds.length, 1);
-            positioned.forEach(({ item, column }) => {
-                const duration = Math.max((item.timelineEnd ?? item.timelineStart + 45) - item.timelineStart, 0);
-                const top = item.timelineStart / 60 * hourHeight;
-                const height = Math.max(24, Math.min(duration * hourHeight / 60, 24 * hourHeight - top));
-                const event = lane.createEl('div', {
-                    cls: 'hr-subhabit-event',
-                    attr: {
-                        style: `top:${top}px;height:${height}px;left:calc(${column * 100 / columnCount}% + 2px);width:calc(${100 / columnCount}% - 4px)`,
-                        title: `${item.name} · ${item.habit} · ${item.isChain ? `after ${item.chainAfterName}` : item.time}`,
-                    },
-                });
-                event.createEl('span', { cls: 'hr-subhabit-event-time', text: item.isChain ? `↳ after ${item.chainAfterName}` : item.time });
-                appendHabitLink(event, item);
-            });
-        });
-
-        const noDays = subHabits.filter(item => !item.days.length && !item.invalidTime);
-        if (noDays.length) {
-            const unscheduled = schedule.createEl('div', { cls: 'hr-subhabit-unscheduled' });
-            unscheduled.createEl('strong', { text: 'No scheduled days' });
-            noDays.forEach(item => {
-                const entry = unscheduled.createEl('div', { cls: 'hr-subhabit-unscheduled-entry' });
-                entry.createEl('span', { cls: 'hr-subhabit-event-time', text: item.time === 'chain' ? 'Chain' : item.time || 'Any time' });
-                appendHabitLink(entry, item);
-            });
-        }
-        const invalidTimes = subHabits.filter(item => item.invalidTime);
-        if (invalidTimes.length) {
-            const invalid = schedule.createEl('div', { cls: 'hr-subhabit-unscheduled is-invalid' });
-            invalid.createEl('strong', { text: 'Invalid time' });
-            invalidTimes.forEach(item => {
-                const entry = invalid.createEl('div', { cls: 'hr-subhabit-unscheduled-entry' });
-                entry.createEl('span', { cls: 'hr-subhabit-event-time', text: item.time });
-                appendHabitLink(entry, item);
-                entry.createEl('span', { text: weekdays.filter(day => item.days.includes(day.day)).map(day => day.label).join(', ') || 'No days' });
-            });
         }
     }
 
