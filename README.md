@@ -21,7 +21,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
-- Click a habit row (or press Enter) to expand it; click outside, press Escape, or use ✕ to close it. Tap the check-in pill on the row to check in the next sub-habit without expanding.
+- The dashboard lists every habit with all of today's sub-habits underneath, each with its own check-in button (with its time, if it has one). The pill on the habit row checks in the next sub-habit.
 - Every check-in notification has an **Undo** button for a few seconds.
 - Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.

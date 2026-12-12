@@ -1832,3 +1832,29 @@ body {
   font-size: var(--font-ui-smaller);
   cursor: pointer;
 }
+
+/* ── Inline habit entries: header row plus every sub-habit ── */
+.habit-inline-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--hr-border);
+  background: color-mix(in srgb, var(--hr-surface) 20%, transparent);
+}
+.habit-dashboard-view .habit-inline-entry > .habit-compact-row {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.habit-inline-entry > .habit-subchips { padding-left: 38px; box-sizing: border-box; }
+.habit-inline-entry.habit-inline-done { opacity: .55; }
+.habit-inline-entry.habit-overdue { box-shadow: inset 2px 0 0 var(--hr-warn); }
+.habit-inline-entry.habit-overdue > .habit-compact-row { box-shadow: none; }
+.subchip-time { font-size: 11px; color: var(--hr-text-faint); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+@media (max-width: 400px) {
+  .habit-inline-entry > .habit-subchips { padding-left: 0; }
+}

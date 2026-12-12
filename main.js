@@ -615,72 +615,6 @@ function domEl(tag, cls = '') {
     return _shimCreateEl(el);
 }
 
-// Expand a compact row into its full card.
-function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
-    let expanded = false;
-    let cleanupTimer, stackingTimer;
-    const compactHeight = wrapper.offsetHeight || 68;
-    const collapse = () => {
-        if (!expanded) return;
-        expanded = false;
-        wrapper.dispatchEvent(new CustomEvent('hr-card-collapse', { bubbles: true }));
-        const entry = wrapper.closest('.habit-dashboard-entry');
-        clearTimeout(cleanupTimer);
-        clearTimeout(stackingTimer);
-        stackingTimer = setTimeout(() => {
-            if (!expanded) entry?.classList.remove('is-expanded');
-        }, 130);
-        expandEl.classList.remove('visible');
-        compactEl.classList.remove('hidden');
-        wrapper.style.height = `${compactHeight}px`;
-        cleanupTimer = setTimeout(() => {
-            if (!expanded) expandEl.empty();
-        }, 220);
-    };
-    const expand = () => {
-        if (expanded) return;
-        expanded = true;
-        wrapper.dispatchEvent(new CustomEvent('hr-card-expand', { bubbles: true }));
-        clearTimeout(cleanupTimer);
-        clearTimeout(stackingTimer);
-        wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
-        renderExpanded(collapse);
-        compactEl.classList.add('hidden');
-        requestAnimationFrame(() => {
-            if (!expanded) return;
-            expandEl.classList.add('visible');
-            wrapper.style.height = `${Math.max(compactHeight, expandEl.scrollHeight)}px`;
-        });
-    };
-    // Click (or Enter/Space) toggles; clicking outside or Escape closes. The pill and
-    // label stop propagation, so they check in / open the note without expanding.
-    compactEl.setAttribute('role', 'button');
-    compactEl.setAttribute('tabindex', '0');
-    compactEl.setAttribute('aria-expanded', 'false');
-    compactEl.addEventListener('click', () => (expanded ? collapse() : expand()));
-    compactEl.addEventListener('keydown', event => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        expanded ? collapse() : expand();
-    });
-    const onOutside = event => { if (!wrapper.contains(event.target)) collapse(); };
-    const onEscape = event => { if (event.key === 'Escape') collapse(); };
-    wrapper.addEventListener('hr-card-expand', () => {
-        compactEl.setAttribute('aria-expanded', 'true');
-        window.setTimeout(() => {
-            if (!expanded) return;
-            document.addEventListener('pointerdown', onOutside, true);
-            document.addEventListener('keydown', onEscape);
-        }, 0);
-    });
-    wrapper.addEventListener('hr-card-collapse', () => {
-        compactEl.setAttribute('aria-expanded', 'false');
-        document.removeEventListener('pointerdown', onOutside, true);
-        document.removeEventListener('keydown', onEscape);
-    });
-    return { expand, collapse};
-}
-
 function normalizeDates(arr) {
     if (!Array.isArray(arr)) return [];
     return [...new Set(
@@ -723,35 +657,6 @@ function spawnXPToast(anchorEl, text, color = 'var(--hr-accent)', view = null) {
     queue.push(g);
     setTimeout(() => g.classList.add('fade'), 500);
     setTimeout(() => { g.remove(); const i = queue.indexOf(g); if (i !== -1) queue.splice(i,1); }, 1400);
-}
-
-function animateCardDone(cardEl, onFinished) {
-    // onFinished must run exactly once even if the card detaches mid-animation,
-    // else _animating stays pinned and future refreshes freeze.
-    let finished = false;
-    const finish = () => {
-        if (finished) return;
-        finished = true;
-        try { onFinished?.(); } catch (err) { console.error('[HabitRadar] done-anim finish error:', err); }
-    };
-
-    if (!cardEl || !cardEl.isConnected) { finish(); return; }
-
-    const step = fn => () => { if (cardEl.isConnected) fn(); };
-    cardEl.style.overflow = 'hidden';
-
-    // Start the flip on the next frame. If this handler fires right after a
-    // re-render re-attached the card, kicking off on rAF makes the browser
-    // reliably pick up the class change as an animation instead of dropping it.
-    requestAnimationFrame(() => { if (cardEl.isConnected) cardEl.classList.add('habit-card-flip'); });
-
-    setTimeout(step(() => {
-        cardEl.innerHTML = `<div class="habit-card-done-face">Done! ✓</div>`;
-        cardEl.classList.replace('habit-card-flip', 'habit-card-flip-back');
-    }), 320);
-    setTimeout(step(() => cardEl.classList.add('habit-card-collapsing')), 1300);
-    // Always fire — even if the card was detached — so the guard is released.
-    setTimeout(finish, 1800);
 }
 
 /* ── Data layer ─────────────────────────────────────────────── */
@@ -1191,6 +1096,7 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
                 + (isDone ? ' subchip-done' : '') + (locked ? ' subchip-locked' : '')
                 + (nonNegotiable ? ' subchip-non-negotiable' : '') });
         const nameEl = chip.createEl('span', { cls: 'subchip-name', text: name });
+        if (slot.name && slot.raw) chip.createEl('span', { cls: 'subchip-time', text: slot.raw });
         if (nonNegotiable) {
             const marker = chip.createEl('span', { cls: 'subchip-nn-marker', text: '🎯' });
             marker.setAttribute('title', 'Non-negotiable');
@@ -1205,8 +1111,11 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
             chip.createEl('span', { cls: 'subchip-check', text: '✓' });
         } else if (locked) {
             chip.createEl('span', { cls: 'subchip-lock', text: '🔒' });
-        } else if (onSegPress && !allDone) {
-            const btn = chip.createEl('button', { cls: 'subchip-btn', text: opts.penalty ? '±' : '+' });
+        } else if (onSegPress && !allDone && (!opts.canPress || opts.canPress(i))) {
+            const late = opts.penaltyFor ? opts.penaltyFor(i) : opts.penalty;
+            const btn = chip.createEl('button', { cls: 'subchip-btn', text: late ? '±' : '+' });
+            btn.setAttribute('aria-label', `Check in ${name}`);
+            if (late) btn.setAttribute('title', 'Late: no streak bonus');
             btn.onclick = e => { e.stopPropagation(); onSegPress(i, btn, e, chip); };
         }
     });
@@ -1275,66 +1184,6 @@ function buildCompactRow(h, liveState, opts = {}) {
     return row;
 }
 
-/* ── Info panel ─────────────────────────────────────────────── */
-function buildInfoPanel(h, liveState, doneSlots, onSegPress, opts = {}) {
-    const wrap   = domEl('div', 'habit-info-panel');
-    const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
-    const xpPct  = Math.min(liveState.monthlyXp / xpForLevel(liveState.monthlyLevel), 1);
-    const required = new Set(opts.nonNegotiables || []);
-    const title = wrap.createEl('div', { cls: 'habit-info-title' });
-    title.createEl('strong', { text: h.label });
-    if (h.slots.some((slot, i) =>
-        required.has(`${h.file.path}::${slot.id}`) || required.has(`${h.file.path}::${i}`))) {
-        const badge = title.createEl('span', { cls: 'habit-nn-badge', text: '🎯' });
-        badge.setAttribute('title', 'Non-negotiable');
-        badge.setAttribute('aria-label', 'Non-negotiable');
-    }
-    if (opts.onCollapse) {
-        const close = title.createEl('button', { cls: 'habit-card-close', text: '✕' });
-        close.setAttribute('type', 'button');
-        close.setAttribute('aria-label', 'Close');
-        close.onclick = event => {
-            event.stopPropagation();
-            opts.onCollapse();
-        };
-    }
-
-    // Clicking the icon opens the habit file.
-    const left = wrap.createEl('div', { cls: 'habit-info-left' });
-    const R = 22, CIRC = 2 * Math.PI * R;
-    const ring = left.createEl('div', { cls: 'habit-ring-wrap' });
-    ring.innerHTML = `<svg viewBox="0 0 60 60">
-    <circle cx="30" cy="30" r="${R}" fill="none" stroke="var(--hr-track)" stroke-width="5"/>
-    <circle cx="30" cy="30" r="${R}" fill="none" stroke="var(--hr-accent)" stroke-width="5"
-      stroke-dasharray="${(CIRC*xpPct).toFixed(1)} ${CIRC.toFixed(1)}"
-      stroke-linecap="round" transform="rotate(-90 30 30)"/></svg>`;
-    ring.createEl('div', { cls: 'habit-ring-icon', text: h.icon });
-    ring.createEl('div', { cls: 'habit-ring-lvl',  text: `lvl ${liveState.monthlyLevel}` });
-    ring.setAttribute('aria-label', `Monthly level ${liveState.monthlyLevel} · lifetime level ${liveState.level}`);
-    if (opts.app) {
-        ring.addClass('habit-ring-click');
-        ring.setAttribute('title', `Open ${h.label}`);
-        ring.onclick = () => openHabitFile(opts.app, h.file);
-    }
-
-    left.createEl('div', { cls: 'habit-streak-line' }).innerHTML = `<span class="streak-val">${streak}</span> 🔥`;
-    if (opts.slotLabel) left.createEl('div', { cls: 'habit-slot-label', text: opts.slotLabel });
-    if (h.missed > 2)   left.createEl('div', { cls: 'habit-warn', text: `⚠ Missed ${h.missed}d` });
-    if (opts.penalty)   left.createEl('div', { cls: 'habit-warn', text: '⏰ Late', attr: { title: 'Outside its time window: no streak bonus' } });
-    if (opts.windDown)  left.createEl('div', { cls: 'habit-warn', text: '🌙', attr: { title: 'Wind-down habit: can be checked in during cooldown' } });
-
-    if (h.todayActive && h.slots.length > 0) {
-        const right = wrap.createEl('div', { cls: 'habit-info-right' });
-        right.appendChild(buildSubHabitChips(h, liveState, h.slots, doneSlots, onSegPress, {
-            penalty: opts.penalty,
-            app: opts.app,
-            nonNegotiables: opts.nonNegotiables,
-            globalDoneKeys: opts.globalDoneKeys,
-        }));
-    }
-    return wrap;
-}
-
 /* ═══════════════════════════════════════════════════════════════
    DASHBOARD VIEW
 ═══════════════════════════════════════════════════════════════ */
@@ -1342,46 +1191,15 @@ class HabitDashboardView extends ItemView {
     constructor(leaf, plugin) {
         super(leaf);
         this.plugin      = plugin;
-        this._animating    = false;
         this._pressingMap  = new Map();
-        this._openCards    = 0;
-        this._renderPending = false;
     }
     getViewType() { return VIEW_TYPE_DASHBOARD; }
 
-    // A re-render rebuilds every card, so wait until no card is open or animating;
-    // otherwise the card under the pointer collapses mid-interaction.
-    requestRender(force = false) {
-        if (!force && (this._animating || this._openCards > 0)) {
-            this._renderPending = true;
-            return;
-        }
-        this._renderPending = false;
+    requestRender() {
         this._render().catch(error => {
             console.error('[HabitRadar] dashboard render failed:', error);
             new Notice('Habit Radar: could not refresh the dashboard.');
         });
-    }
-
-    _flushPendingRender() {
-        window.clearTimeout(this._flushTimer);
-        this._flushTimer = window.setTimeout(() => {
-            if (this._renderPending) this.requestRender();
-        }, 250);
-    }
-
-    _watchCards(root) {
-        if (this._cardsWatched === root) return;
-        this._cardsWatched = root;
-        root.addEventListener('hr-card-expand', () => { this._openCards++; });
-        root.addEventListener('hr-card-collapse', () => {
-            this._openCards = Math.max(0, this._openCards - 1);
-            if (!this._openCards) this._flushPendingRender();
-        });
-    }
-
-    async onClose() {
-        window.clearTimeout(this._flushTimer);
     }
     getDisplayText() { return 'Habit Dashboard'; }
     getIcon() { return 'layout-dashboard'; }
@@ -1402,8 +1220,6 @@ class HabitDashboardView extends ItemView {
         }));
         const root   = this.containerEl.children[1];
         const scrollTop = root.querySelector('.habit-dashboard-scroll')?.scrollTop ?? 0;
-        this._watchCards(root);
-        this._openCards = 0;
         root.empty();
         root.addClass('habit-dashboard-view');
         const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
@@ -1650,133 +1466,59 @@ class HabitDashboardView extends ItemView {
         add.onclick = () => this.plugin._openRevisionScoreModal();
     }
 
-    // Static card used for due slots and on iOS, where hover is unavailable.
-    _buildStaticCard(container, h, liveState, doneSlots, opts = {}) {
-        const { shaded, windDown, slotLabel, displayPenalty } = opts;
-        const s = this.plugin.settings;
-        const card  = container.createEl('div', { cls: 'habit-card' + (shaded ? ' habit-card-shaded' : '') });
-        const inner = card.createEl('div', { cls: 'habit-card-inner' });
-
-        let infoEl;
-        const reRenderInfo = () => {
-            infoEl?.remove();
-            infoEl = buildInfoPanel(h, liveState, doneSlots,
-                async (slotIdx, segEl, e, host) => {
-                    if (this._pressingMap.get(h.file.path)) return;
-                    const slot = h.slots[slotIdx];
-                    const { allowed, penalty } = fullSlotGate(h, slot, slotIdx, doneSlots, s, this._doneSubHabitKeys);
-                    if (!allowed) return;
-                    const key = slotKey(slot, slotIdx);
-                    if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
-                    const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
-                    if (willFinish) this._animating = true;
-                    const chainMult = chainMultiplier(slot, slotIdx);
-                    await this._press(h, liveState, segEl, e, host, penalty, chainMult, slot.name);
-                    reRenderInfo();
-                    if (willFinish) animateCardDone(card, () => {
-                        this._animating = false;
-                        card.remove();
-                        this.plugin._refreshDashboards();
-                    });
-                },
-                { app: this.app, windDown, slotLabel, penalty: displayPenalty, nonNegotiables: s.nonNegotiables,
-                    globalDoneKeys: this._doneSubHabitKeys });
-            inner.appendChild(infoEl);
-        };
-        reRenderInfo();
-        return card;
+    _buildTimelessRow(container, h) {
+        this._buildInlineEntry(container, h, makeLiveState(h));
     }
 
-    _buildTimelessRow(container, h) {
-        const s         = this.plugin.settings;
-        const liveState = makeLiveState(h);
+    // A habit header (with one-tap pill for the next sub-habit) followed by every
+    // sub-habit for today, each with its own check-in button.
+    _buildInlineEntry(container, h, liveState, opts = {}) {
+        const { countdown = null, windDown = false, overdue = false } = opts;
+        const s = this.plugin.settings;
+        const doneSlots = new Set(liveState.slotsDoneToday);
+        const entry = container.createEl('div', { cls: 'habit-inline-entry' + (overdue ? ' habit-overdue' : '') });
+        const gateFor = idx => fullSlotGate(h, h.slots[idx], idx, doneSlots, s, this._doneSubHabitKeys);
 
-        if (Platform.isIosApp) {
-            this._buildStaticCard(container, h, liveState, new Set(liveState.slotsDoneToday), {
-                shaded: h.doneToday,
-            });
-            return;
-        }
+        const pressSlot = async (idx, segEl, e, host) => {
+            if (this._pressingMap.get(h.file.path)) return;
+            const slot = h.slots[idx];
+            if (!slot) return;
+            const key = slotKey(slot, idx);
+            if (doneSlots.has(key)) return;
+            const { allowed, penalty } = gateFor(idx);
+            if (!allowed) return;
+            liveState.slotsDoneToday.push(key);
+            doneSlots.add(key);
+            await this._press(h, liveState, segEl, e, host, penalty, chainMultiplier(slot, idx), slot.name);
+            render();
+        };
 
-        const wrapper   = container.createEl('div', { cls: 'habit-timeless-wrapper' });
-        const compactEl = wrapper.createEl('div', { cls: 'habit-timeless-compact-wrap' });
-        const expandEl  = wrapper.createEl('div', { cls: 'habit-timeless-expand-wrap' });
-
-        const renderCompact = () => {
-            compactEl.empty();
-            const doneSlots = new Set(liveState.slotsDoneToday);
-            const slotIdx = h.slots.findIndex((slot, index) => !doneSlots.has(slotKey(slot, index)));
-            const slot = h.slots[slotIdx] ?? { type: 'any' };
-            const gate = slotIdx >= 0
-                ? fullSlotGate(h, slot, slotIdx, doneSlots, s, this._doneSubHabitKeys)
-                : { allowed: false, penalty: false };
-            compactEl.appendChild(buildCompactRow(h, liveState, {
+        const render = () => {
+            entry.empty();
+            const allDone = liveState.slotsDoneToday.length >= h.timesPerDay;
+            entry.toggleClass('habit-inline-done', allDone);
+            const nextIdx = h.slots.findIndex((slot, i) => !doneSlots.has(slotKey(slot, i)));
+            const nextAllowed = nextIdx >= 0 && gateFor(nextIdx).allowed;
+            const row = buildCompactRow(h, liveState, {
+                allDone,
                 nonNegotiables: s.nonNegotiables,
                 onLabel: () => openHabitFile(this.app, h.file),
-                onPill: gate.allowed ? async (segEl, e, host) => {
-                    if (this._pressingMap.get(h.file.path)) return;
-                    const key = slotKey(slot, slotIdx);
-                    if (!doneSlots.has(key)) liveState.slotsDoneToday.push(key);
-                    const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
-                    if (willFinish && expanded) this._animating = true;
-                    const chainMult = chainMultiplier(slot, slotIdx);
-                    await this._press(h, liveState, segEl, e, host, gate.penalty, chainMult, slot.name);
-                    renderCompact();
-                    if (willFinish && expanded) {
-                        animateCardDone(expandEl.querySelector('.habit-card'), () => {
-                            this._animating = false;
-                            collapse();
-                            renderCompact();
-                            this.plugin._refreshDashboards();
-                        });
-                    }
-                } : null,
-            }));
+                countdown: allDone ? null : countdown,
+                onPill: nextAllowed ? (segEl, e, host) => pressSlot(nextIdx, segEl, e, host) : null,
+            });
+            if (windDown) row.setAttribute('title', 'Wind-down habit: can be checked in during cooldown');
+            entry.appendChild(row);
+            if (h.slots.length > 1 || (h.slots[0]?.name && h.slots[0].name !== h.label)) {
+                entry.appendChild(buildSubHabitChips(h, liveState, h.slots, doneSlots, pressSlot, {
+                    penaltyFor: idx => gateFor(idx).penalty,
+                    app: this.app,
+                    nonNegotiables: s.nonNegotiables,
+                    globalDoneKeys: this._doneSubHabitKeys,
+                    canPress: idx => gateFor(idx).allowed,
+                }));
+            }
         };
-
-        const renderExpanded = (collapse = () => {}) => {
-            expandEl.empty();
-            const card  = expandEl.createEl('div', { cls: 'habit-card' });
-            const inner = card.createEl('div', { cls: 'habit-card-inner' });
-
-            let infoEl;
-            const reRenderInfo = () => {
-                infoEl?.remove();
-                const doneSlots = new Set(liveState.slotsDoneToday);
-
-                infoEl = buildInfoPanel(h, liveState, doneSlots,
-                    async (slotIdx, segEl, e, host) => {
-                        if (this._pressingMap.get(h.file.path)) return;
-                        const slot = h.slots[slotIdx] ?? { type: 'any' };
-                        const gate = fullSlotGate(h, slot, slotIdx, doneSlots, s, this._doneSubHabitKeys);
-                        if (!gate.allowed) return;
-                        const key = slotKey(slot, slotIdx);
-                        if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
-                        const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
-                        // Prevent the file-change refresh from interrupting the done animation.
-                        if (willFinish) this._animating = true;
-                        const chainMult = chainMultiplier(slot, slotIdx);
-                        await this._press(h, liveState, segEl, e, host, false, chainMult, slot.name);
-                        reRenderInfo(); renderCompact();
-                        if (willFinish) {
-                            animateCardDone(card, () => {
-                                this._animating = false;
-                                collapse();
-                                renderCompact();
-                                this.plugin._refreshDashboards();
-                            });
-                        }
-                    },
-                    { app: this.app, nonNegotiables: s.nonNegotiables, onCollapse: collapse,
-                        globalDoneKeys: this._doneSubHabitKeys });
-                inner.appendChild(infoEl);
-            };
-            reRenderInfo();
-        };
-
-        renderCompact();
-        wireHoverExpand(wrapper, compactEl, expandEl, collapse =>
-            renderExpanded(collapse));
+        render();
     }
 
     _buildTimeline(container, timed) {
@@ -1812,98 +1554,13 @@ class HabitDashboardView extends ItemView {
         items.forEach(item => this._buildTimedEntry(container, item));
     }
 
-    _buildTimedEntry(container, { h, liveState, doneSlots, activeSlot, soonSlot, nextSlot, state, windDown }) {
-        const s          = this.plugin.settings;
-        const activeOrSoon = state === 'active' || state === 'soon';
-        const allDone    = state === 'all-done';
-        // Keep unfinished slots reachable even when their scheduled time has passed.
-        const displayPenalty = state === 'off-window' && !isFlexModeActive(s);
-        const slotToComplete = activeSlot ?? soonSlot;
-        const slotLabel = slotToComplete
-            ? (getSlotState(slotToComplete).minsUntilStart <= 0 ? slotToComplete.raw : `next: ${slotToComplete.raw}`)
-            : null;
-
-        if (activeOrSoon) {
-            this._buildStaticCard(container, h, liveState, doneSlots, { slotLabel, windDown });
-        } else if (allDone) {
-            container.appendChild(buildCompactRow(h, liveState, {
-                dimmed: true, allDone: true, onLabel: () => openHabitFile(this.app, h.file),
-                nonNegotiables: s.nonNegotiables,
-            }));
-        } else if (Platform.isIosApp) {
-            this._buildStaticCard(container, h, liveState, doneSlots, { shaded: true, displayPenalty, windDown });
-        } else {
-            // Expandable row; each slot is checked independently by fullSlotGate.
-            this._buildOffWindowEntry(container, { h, liveState, doneSlots, windDown, displayPenalty, habitAllowed: habitInteractable(h, s).allowed,
-                countdown: nextSlot ? formatCountdown(getSlotState(nextSlot).minsUntilStart) : null });
-        }
-    }
-
-    _buildOffWindowEntry(container, { h, liveState, doneSlots, windDown, displayPenalty, habitAllowed, countdown }) {
-        const s = this.plugin.settings;
-        const wrapper   = container.createEl('div', { cls: 'habit-timeless-wrapper habit-overdue' });
-        const compactEl = wrapper.createEl('div', { cls: 'habit-timeless-compact-wrap' });
-        const expandEl  = wrapper.createEl('div', { cls: 'habit-timeless-expand-wrap' });
-
-        const nextUndoneIdx = () => h.slots.findIndex((sl, i) => !doneSlots.has(slotKey(sl, i)));
-
-        const renderCompact = () => {
-            compactEl.empty();
-            compactEl.appendChild(buildCompactRow(h, liveState, {
-                nonNegotiables: s.nonNegotiables,
-                onLabel: () => openHabitFile(this.app, h.file),
-                countdown,
-                onPill: habitAllowed ? async (segEl, e, host) => {
-                    if (this._pressingMap.get(h.file.path)) return;
-                    const idx  = nextUndoneIdx();
-                    const slot = h.slots[idx] ?? { type:'any' };
-                    const key  = slotKey(slot, idx);
-                    const { allowed, penalty } = fullSlotGate(h, slot, idx, doneSlots, s, this._doneSubHabitKeys);
-                    if (!allowed) return;
-                    if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
-                    const chainMult = chainMultiplier(slot, idx);
-                    await this._press(h, liveState, segEl, e, host, penalty, chainMult, slot.name);
-                    renderCompact();
-                } : null,
-            }));
-        };
-
-        const renderExpanded = (collapse) => {
-            expandEl.empty();
-            const card  = expandEl.createEl('div', { cls: 'habit-card' });
-            const inner = card.createEl('div', { cls: 'habit-card-inner' });
-            let infoEl;
-            const reRenderInfo = () => {
-                infoEl?.remove();
-                infoEl = buildInfoPanel(h, liveState, doneSlots,
-                    habitAllowed ? async (slotIdx, segEl, e, host) => {
-                        if (this._pressingMap.get(h.file.path)) return;
-                        const slot = h.slots[slotIdx] ?? { type:'any' };
-                        const key  = slotKey(slot, slotIdx);
-                        const { allowed, penalty } = fullSlotGate(h, slot, slotIdx, doneSlots, s, this._doneSubHabitKeys);
-                        if (!allowed) return;
-                        if (!doneSlots.has(key)) { liveState.slotsDoneToday.push(key); doneSlots.add(key); }
-                        const willFinish = liveState.slotsDoneToday.length >= h.timesPerDay;
-                        if (willFinish) this._animating = true;
-                        const chainMult = chainMultiplier(slot, slotIdx);
-                        await this._press(h, liveState, segEl, e, host, penalty, chainMult, slot.name);
-                        reRenderInfo(); renderCompact();
-                        if (willFinish) animateCardDone(card, () => {
-                            this._animating = false;
-                            collapse();
-                            renderCompact();
-                            this.plugin._refreshDashboards();
-                        });
-                    } : null,
-                    { app: this.app, penalty: displayPenalty, windDown, nonNegotiables: s.nonNegotiables,
-                        onCollapse: collapse, globalDoneKeys: this._doneSubHabitKeys });
-                inner.appendChild(infoEl);
-            };
-            reRenderInfo();
-        };
-
-        renderCompact();
-        wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded);
+    _buildTimedEntry(container, { h, liveState, nextSlot, state, windDown }) {
+        this._buildInlineEntry(container, h, liveState, {
+            windDown,
+            overdue: state === 'off-window',
+            countdown: nextSlot && state !== 'active'
+                ? formatCountdown(getSlotState(nextSlot).minsUntilStart) : null,
+        });
     }
 
     async _press(h, liveState, segEl, e, host, penalty = false, extraMult = 1, slotName = '') {
@@ -3165,12 +2822,12 @@ class HabitRadarPlugin extends Plugin {
     }
 
     // Re-render every open dashboard (e.g. after a headless widget check-in).
-    _refreshDashboards(force = false) {
+    _refreshDashboards() {
         this._refreshCooldownSettingLocks();
         this._refreshStatusBar();
         for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DASHBOARD)) {
             if (leaf.view instanceof HabitDashboardView) {
-                leaf.view.requestRender(force);
+                leaf.view.requestRender();
             }
         }
     }
@@ -3274,7 +2931,7 @@ class HabitRadarPlugin extends Plugin {
             await this._saveAll();
         }
         await this.saveHabitBackup(h.file.path, habitBackupPayload(h, before));
-        this._refreshDashboards(true);
+        this._refreshDashboards();
         new Notice(`Habit Radar: check-in undone for ${h.label}.`, 3000);
     }
 
