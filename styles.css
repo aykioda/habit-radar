@@ -1818,7 +1818,9 @@ body {
 .habit-timeless-compact-wrap { cursor: pointer; border-radius: var(--radius-m); }
 .habit-timeless-compact-wrap:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 .habit-checkin-pill.hcp-clickable { cursor: pointer; transition: transform .1s ease, filter .1s ease; }
-.habit-checkin-pill.hcp-clickable:hover { filter: brightness(1.12); transform: scale(1.05); }
+@media (hover: hover) and (pointer: fine) {
+  .habit-checkin-pill.hcp-clickable:hover { filter: brightness(1.12); transform: scale(1.05); }
+}
 .habit-checkin-pill.hcp-clickable:active { transform: scale(.96); }
 .habit-cooldown-paused { opacity: .9; }
 
@@ -1857,4 +1859,13 @@ body {
 .subchip-time { font-size: 11px; color: var(--hr-text-faint); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 @media (max-width: 400px) {
   .habit-inline-entry > .habit-subchips { padding-left: 0; }
+}
+
+/* Touch screens: finger-sized check-in targets */
+@media (pointer: coarse) {
+  .habit-inline-entry .subchip-btn { width: 34px; height: 34px; flex-basis: 34px; font-size: 15px; border-radius: 8px; }
+  .habit-inline-entry .habit-subchip { min-height: 44px; }
+  .habit-nudge-button, .hra-undo { min-height: 36px; padding: 6px 14px; }
+  .habit-checkin-pill.hcp-clickable { touch-action: manipulation; }
+  .subchip-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 }
