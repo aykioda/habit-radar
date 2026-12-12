@@ -600,6 +600,7 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
     const collapse = () => {
         if (!expanded) return;
         expanded = false;
+        wrapper.dispatchEvent(new CustomEvent('hr-card-collapse', { bubbles: true }));
         const entry = wrapper.closest('.habit-dashboard-entry');
         clearTimeout(cleanupTimer);
         clearTimeout(stackingTimer);
@@ -616,6 +617,7 @@ function wireHoverExpand(wrapper, compactEl, expandEl, renderExpanded) {
     const expand = () => {
         if (expanded) return;
         expanded = true;
+        wrapper.dispatchEvent(new CustomEvent('hr-card-expand', { bubbles: true }));
         clearTimeout(cleanupTimer);
         clearTimeout(stackingTimer);
         wrapper.closest('.habit-dashboard-entry')?.classList.add('is-expanded');
@@ -901,11 +903,32 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
     }
 }
 
+const _formatCheckedStamps = new Map();
+
+function fillHabitDefaults(fm, basename, backup) {
+    for (const [key, def] of Object.entries(REQUIRED_FM)) {
+        if (fm[key] !== undefined && fm[key] !== null) continue;
+        const legacyChecks = Number(fm.totalCompletions);
+        fm[key] = key === 'title' ? basename
+            : backup && backup[key] !== undefined && backup[key] !== null ? backup[key]
+                : key === 'totalChecks' && Number.isFinite(legacyChecks) ? legacyChecks : def;
+    }
+}
+
 async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_FMT)) {
     const fm    = { ...(app.metadataCache.getFileCache(file)?.frontmatter ?? {}) };
     const today = dateKey;
 
-    await ensureHabitFormat(app, file, fm, file.basename, backups);
+    // Rewriting every habit note on every refresh is the main source of lag; only
+    // re-run the format pass after the file or the day changes.
+    const stamp = () => `${hrNow().format(DATE_FMT)}|${file.stat?.mtime}`;
+    const before = stamp();
+    if (_formatCheckedStamps.get(file.path) === before) {
+        fillHabitDefaults(fm, file.basename, backups?.[file.path]);
+    } else {
+        await ensureHabitFormat(app, file, fm, file.basename, backups);
+        if (stamp() === before) _formatCheckedStamps.set(file.path, before);
+    }
 
     const activeDays = (Array.isArray(fm.target) ? fm.target : [fm.target ?? 0]).map(Number);
     const { timeless, slots, timesPerDay } = parseSlots(fm, today);
@@ -1289,8 +1312,45 @@ class HabitDashboardView extends ItemView {
         this.plugin      = plugin;
         this._animating    = false;
         this._pressingMap  = new Map();
+        this._openCards    = 0;
+        this._renderPending = false;
     }
     getViewType() { return VIEW_TYPE_DASHBOARD; }
+
+    // A re-render rebuilds every card, so wait until no card is open or animating;
+    // otherwise the card under the pointer collapses mid-interaction.
+    requestRender() {
+        if (this._animating || this._openCards > 0) {
+            this._renderPending = true;
+            return;
+        }
+        this._renderPending = false;
+        this._render().catch(error => {
+            console.error('[HabitRadar] dashboard render failed:', error);
+            new Notice('Habit Radar: could not refresh the dashboard.');
+        });
+    }
+
+    _flushPendingRender() {
+        window.clearTimeout(this._flushTimer);
+        this._flushTimer = window.setTimeout(() => {
+            if (this._renderPending) this.requestRender();
+        }, 250);
+    }
+
+    _watchCards(root) {
+        if (this._cardsWatched === root) return;
+        this._cardsWatched = root;
+        root.addEventListener('hr-card-expand', () => { this._openCards++; });
+        root.addEventListener('hr-card-collapse', () => {
+            this._openCards = Math.max(0, this._openCards - 1);
+            if (!this._openCards) this._flushPendingRender();
+        });
+    }
+
+    async onClose() {
+        window.clearTimeout(this._flushTimer);
+    }
     getDisplayText() { return 'Habit Dashboard'; }
     getIcon() { return 'layout-dashboard'; }
 
@@ -1308,9 +1368,13 @@ class HabitDashboardView extends ItemView {
             }
         }));
         const root   = this.containerEl.children[1];
+        const scrollTop = root.querySelector('.habit-dashboard-scroll')?.scrollTop ?? 0;
+        this._watchCards(root);
+        this._openCards = 0;
         root.empty();
         root.addClass('habit-dashboard-view');
         const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
+        window.requestAnimationFrame(() => { if (scroll.isConnected) scroll.scrollTop = scrollTop; });
 
         this._buildCooldownStarted(scroll);
         if (s.flexModeActive) {
@@ -1859,14 +1923,19 @@ class HabitProgressView extends ItemView {
         const sequence = (this._renderSequence || 0) + 1;
         this._renderSequence = sequence;
         const root = this.contentEl;
-        root.empty();
         root.addClass('habit-progress-view');
-        const scroll = root.createDiv({ cls: 'habit-progress-scroll' });
-        scroll.createEl('h2', { text: 'Statistics' });
         const habits = await loadHabits(this.app, this.plugin.settings.habitFolder, this.plugin.habitBackups);
         if (sequence !== this._renderSequence) return;
+        const scroll = document.createElement('div');
+        scroll.className = 'habit-progress-scroll';
+        scroll.createEl('h2', { text: 'Statistics' });
         HabitDashboardView.prototype._buildStatistics.call(this, scroll, habits);
         await this._buildAchievementProgress(scroll, sequence);
+        if (sequence !== this._renderSequence) return;
+        const scrollTop = root.scrollTop;
+        root.empty();
+        root.appendChild(scroll);
+        root.scrollTop = scrollTop;
     }
     async _buildAchievementProgress(container, sequence) {
         const evidence = this.plugin.runState.achievementEvidence;
@@ -2553,10 +2622,7 @@ class HabitRadarPlugin extends Plugin {
         });
         this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
             if (leaf?.view instanceof HabitDashboardView) {
-                leaf.view._render().catch(error => {
-                    console.error('[HabitRadar] dashboard render failed:', error);
-                    new Notice('Habit Radar: could not refresh the dashboard.');
-                });
+                leaf.view.requestRender();
             } else if (leaf?.view instanceof HabitProgressView) {
                 leaf.view.refresh();
             }
@@ -2579,8 +2645,7 @@ class HabitRadarPlugin extends Plugin {
         };
         const refreshChangedHabit = file => {
             if (!file?.path || !isHabitPath(file.path)) return;
-            this._refreshDashboards();
-            this._refreshProgressViews();
+            this._queueRefresh();
         };
         this.registerEvent(this.app.vault.on('modify', refreshChangedHabit));
         this.registerEvent(this.app.vault.on('create', refreshChangedHabit));
@@ -2588,8 +2653,7 @@ class HabitRadarPlugin extends Plugin {
         this.registerEvent(this.app.metadataCache.on('changed', file => refreshChangedHabit(file)));
         this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
             if (!isHabitPath(file.path) && !isHabitPath(oldPath)) return;
-            this._refreshDashboards();
-            this._refreshProgressViews();
+            this._queueRefresh();
             this._migrateCrossHabitChainReferences(oldPath, file.path).catch(error => {
                 console.error('[HabitRadar] unable to update cross-habit chains after rename:', error);
                 new Notice('Habit Radar: could not update cross-habit chain links after rename.');
@@ -2668,6 +2732,7 @@ class HabitRadarPlugin extends Plugin {
     }
 
     onunload() {
+        window.clearTimeout(this._refreshTimer);
         this.achievements?.unload();
         this.statusBarItem?.remove();
         this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
@@ -3061,13 +3126,18 @@ class HabitRadarPlugin extends Plugin {
         this._refreshCooldownSettingLocks();
         this._refreshStatusBar();
         for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DASHBOARD)) {
-            if (leaf.view instanceof HabitDashboardView && !leaf.view._animating) {
-                leaf.view._render().catch(error => {
-                    console.error('[HabitRadar] dashboard refresh failed:', error);
-                    new Notice('Habit Radar: could not refresh the dashboard.');
-                });
+            if (leaf.view instanceof HabitDashboardView) {
+                leaf.view.requestRender();
             }
         }
+    }
+
+    _queueRefresh() {
+        window.clearTimeout(this._refreshTimer);
+        this._refreshTimer = window.setTimeout(() => {
+            this._refreshDashboards();
+            this._refreshProgressViews();
+        }, 250);
     }
 
     _refreshProgressViews() {
