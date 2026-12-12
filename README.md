@@ -21,7 +21,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
-- Click a habit row (or press Enter) to expand it; click outside, press Escape, or use ✕ to close it. Tap the check-in pill on the row to check in the next sub-habit without expanding.
+- The dashboard lists every habit with all of today's sub-habits underneath, each with its own check-in button (with its time, if it has one). The pill on the habit row checks in the next sub-habit.
 - Every check-in notification has an **Undo** button for a few seconds.
 - Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.
@@ -39,11 +39,11 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 ## Setup
 
 1. Create a folder of habit Markdown notes, or choose an existing one.
-2. Set that folder in **Settings → Habit Radar Settings → Habit folder**.
+2. Set that folder in **Settings → Habit Radar → Habits → Habit folder**.
 3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Run **Open Statistics and Achievement Progress** from the command palette to view habit performance, monthly levels, and achievement progress.
 4. Optionally configure water tracking, cooldown times, and non-negotiable sub-habits in plugin settings. Habit Radar uses the device's local timezone. Toggle Flex Mode from the **Toggle Flex Mode** command.
 
-Settings group options by system: habits, water, automation, and sub-habits. Use the **Edit sub-habits (all habits)** command to select any combination of days for each sub-habit; changes autosave, and a single status at the bottom of the editor reports save state. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit.
+Settings are grouped into foldable sections: Habits, Sub-habits, Reminders, Water, Revision, Daily notes (shown when water or revision is on), and Automation. Water and revision show their options only when enabled. Use the **Edit sub-habits (all habits)** command (or **Open editor** under **Sub-habits**) to select any combination of days for each sub-habit; changes autosave, and a single status at the bottom of the editor reports save state. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit.
 
 On desktop, **Daily Python script** can be set to a vault-relative or absolute `.py` path. The configured file runs once per day when the vault is open; **Run now** tests it immediately. Set **Python executable** if your interpreter is not available as `python3`.
 
@@ -101,11 +101,11 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 
 ## Slump mode
 
-If none of today and the previous seven days had every scheduled habit completed, Habit Radar pauses the evening cooldown: habit cards stay visible and check-ins stay open after the cooldown start time. Completing every scheduled habit in a single day brings cooldown back. A notice appears when the pause starts and ends, and the dashboard shows a banner during cooldown hours. Days before a habit note was created are not counted, so a new setup is not treated as a slump. The non-negotiable XP penalty still applies. Turn this off with **Pause cooldown during slumps** under **Habit system** settings.
+If none of today and the previous seven days had every scheduled habit completed, Habit Radar pauses the evening cooldown: habit cards stay visible and check-ins stay open after the cooldown start time. Completing every scheduled habit in a single day brings cooldown back. A notice appears when the pause starts and ends, and the dashboard shows a banner during cooldown hours. Days before a habit note was created are not counted, so a new setup is not treated as a slump. The non-negotiable XP penalty still applies. Turn this off with **Pause cooldown during slumps** in the **Habits** settings section.
 
 ## Reminders
 
-Under **Settings → Habit Radar Settings → Reminders**:
+Under **Settings → Habit Radar → Reminders**:
 
 - **Sub-habit reminders** (on by default) shows a notice when a timed sub-habit's window opens, with **Check in** and **Open dashboard** buttons. Each sub-habit is reminded at most once per day, including across restarts; when more than two are due at once, they are grouped into one notice.
 - **At-risk warnings** (on by default) shows one notice per day, **Warning lead time** minutes (30 by default) before cooldown starts, if any scheduled non-negotiables are unfinished or any active streak has not been completed today. Warnings only apply to evening cooldowns, where the warning time falls after noon.
@@ -113,13 +113,13 @@ Under **Settings → Habit Radar Settings → Reminders**:
 
 ## Water tracking
 
-Enable **Enable water bonus** in plugin settings. Set the daily note folder and filename format to match your vault, and choose the frontmatter property that stores water. Water values are in millilitres. The **Water per command (ml)** setting controls the amount added by **Add water** (250 ml by default).
+Turn on **Enable water bonus** in the **Water** settings section. Set the daily note folder and filename format under **Daily notes** to match your vault, and choose the frontmatter property that stores water. Water values are in millilitres. The **Water per command (ml)** setting controls the amount added by **Add water** (250 ml by default).
 
 XP water bonuses scale with the logged amount relative to **Water scale**, and are capped by **Max multiplier**. The dashboard displays today's logged water and provides a button to add the configured amount.
 
 ## Revision score tracking
 
-Enable **Enable revision score bonus** in plugin settings to show a revision tracker on the dashboard. Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
+Turn on **Enable revision score bonus** in the **Revision** settings section to show a revision tracker on the dashboard. Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
 
 When a score is incomplete, the score form also collects one or more error-log entries without closing: choose a subject from the folder list (or select **Other…** to type one), choose or type a topic, select a mistake type (knowledge, wrong term, method error, misread, or timing), and record the correction. Topics are suggested from Markdown notes in `subjects/{subjectName}/notes`; changing the log-path template refreshes the subject and topic suggestions. **Revision error log path** defaults to `subjects/{subjectName}/error log.md`, so each entry is written to that subject's own log. The plugin checks the target logs and table format before changing the score, appends rows against the latest file contents, and saves the score last. If a log update partially succeeds, retrying skips rows already present.
 
