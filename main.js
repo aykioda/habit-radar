@@ -3889,12 +3889,15 @@ class HabitRadarSettingTab extends PluginSettingTab {
 
     display() {
         const { containerEl } = this;
+        const rendered = containerEl.querySelectorAll('details.hr-settings-section');
+        if (rendered.length) this.openSections = new Set([...rendered].filter(d => d.open).map(d => d.dataset.key));
         containerEl.empty();
+        containerEl.addClass('hr-settings');
         this.cooldownTimeInputs = [];
-        containerEl.createEl('h2', { text: 'Habit Radar Settings' });
-        containerEl.createEl('h3', { text: 'Habit system' });
+        const st = this.plugin.settings;
 
-        new Setting(containerEl)
+        const habits = this.section('habits', 'Habits', 'Habit folder, cooldown and slump mode');
+        new Setting(habits)
             .setName('Habit folder')
             .setDesc('Folder containing your habit Markdown files.')
             .addText(text => text
@@ -3907,7 +3910,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     this.plugin._refreshProgressViews();
                 }));
 
-        new Setting(containerEl)
+        new Setting(habits)
             .setName('Cooldown start')
             .setDesc('Start of the cooldown period, in 24-hour HH:MM format.')
             .addText(text => {
@@ -3934,7 +3937,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     });
             });
 
-        new Setting(containerEl)
+        new Setting(habits)
             .setName('Cooldown end')
             .setDesc('End of the cooldown period, in 24-hour HH:MM format.')
             .addText(text => {
@@ -3961,7 +3964,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     });
             });
 
-        new Setting(containerEl)
+        new Setting(habits)
             .setName('Pause cooldown during slumps')
             .setDesc('If no day in the past week had every scheduled habit completed, keep check-ins open in the evening until you complete a full day again.')
             .addToggle(toggle => toggle
@@ -3972,127 +3975,24 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     this.plugin._refreshDashboards();
                 }));
 
-        containerEl.createEl('h3', { text: 'Water system' });
-        new Setting(containerEl)
-            .setName('Enable water bonus')
-            .setDesc('Use water logged in the daily note to increase XP.')
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.waterEnabled)
-                .onChange(async value => {
-                    this.plugin.settings.waterEnabled = value;
-                    await this.plugin.saveSettings();
-                    this.display();
-                    this.plugin._refreshDashboards();
-                }));
+        const subHabits = this.section('subHabits', 'Sub-habits', 'Non-negotiables and the sub-habit editor');
+        new Setting(subHabits)
+            .setName('Edit sub-habits')
+            .setDesc('Add, remove, reorder and schedule sub-habits across all habits.')
+            .addButton(button => button
+                .setButtonText('Open editor')
+                .onClick(() => this.plugin._editSubHabits()));
+        new Setting(subHabits)
+            .setName('Non-negotiable sub-habits')
+            .setDesc('Select up to three sub-habits. If any scheduled selection is incomplete one hour after cooldown starts, all monthly XP earned that day is removed.');
+        const nonNegotiableList = subHabits.createEl('div', { cls: 'habit-nn-list' });
+        this.renderNonNegotiables(nonNegotiableList).catch(err => {
+            console.error('[HabitRadar] unable to load non-negotiable settings:', err);
+            new Notice('Habit Radar: could not load non-negotiable sub-habits.');
+        });
 
-        new Setting(containerEl)
-            .setName('Daily note folder')
-            .setDesc('Folder for daily notes; leave blank if notes are in the vault root.')
-            .addText(text => text
-                .setPlaceholder('Daily')
-                .setValue(this.plugin.settings.dailyNoteFolder)
-                .onChange(async value => {
-                    this.plugin.settings.dailyNoteFolder = value.trim().replace(/^\/+|\/+$/g, '');
-                    await this.plugin.saveSettings();
-                    this.plugin._refreshDashboards();
-                }));
-
-        new Setting(containerEl)
-            .setName('Daily note date format')
-            .setDesc('Moment.js date format used to find the daily note.')
-            .addText(text => text
-                .setPlaceholder('YYYY-MM-DD')
-                .setValue(this.plugin.settings.dailyNoteFormat)
-                .onChange(async value => {
-                    this.plugin.settings.dailyNoteFormat = value.trim() || DEFAULT_SETTINGS.dailyNoteFormat;
-                    await this.plugin.saveSettings();
-                    this.plugin._refreshDashboards();
-                }));
-
-        new Setting(containerEl)
-            .setName('Water property')
-            .setDesc('Frontmatter property containing the amount of water in millilitres.')
-            .addText(text => text
-                .setPlaceholder('water')
-                .setValue(this.plugin.settings.waterProperty)
-                .onChange(async value => {
-                    this.plugin.settings.waterProperty = value.trim() || DEFAULT_SETTINGS.waterProperty;
-                    await this.plugin.saveSettings();
-                    this.plugin._refreshDashboards();
-                }));
-
-        this.addNumberSetting(containerEl, 'Water per command (ml)', 'Amount added by the Add water command and dashboard button.', 'waterIncrement', 1);
-        this.addNumberSetting(containerEl, 'Water scale (ml)', 'Water amount that provides a 1× XP multiplier increase.', 'waterScale', 1);
-        this.addNumberSetting(containerEl, 'Maximum water multiplier', 'Maximum XP multiplier from water.', 'waterCapMult', 1);
-
-        containerEl.createEl('h3', { text: 'Revision system' });
-        new Setting(containerEl)
-            .setName('Enable revision score bonus')
-            .setDesc('Use marks scored compared with marks completed in the daily note to increase XP.')
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.revisionEnabled)
-                .onChange(async value => {
-                    this.plugin.settings.revisionEnabled = value;
-                    await this.plugin.saveSettings();
-                    this.display();
-                    this.plugin._refreshDashboards();
-                }));
-
-        new Setting(containerEl)
-            .setName('Marks scored property')
-            .setDesc('Daily-note frontmatter property containing the marks scored.')
-            .addText(text => text
-                .setPlaceholder('marksScored')
-                .setValue(this.plugin.settings.revisionScoredProperty)
-                .onChange(async value => {
-                    const property = value.trim() || DEFAULT_SETTINGS.revisionScoredProperty;
-                    if (!/^[A-Za-z_][\w-]*$/.test(property)
-                        || property === this.plugin.settings.revisionCompletedProperty) {
-                        new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
-                        return;
-                    }
-                    this.plugin.settings.revisionScoredProperty = property;
-                    await this.plugin.saveSettings();
-                    this.plugin._refreshDashboards();
-                }));
-
-        new Setting(containerEl)
-            .setName('Marks completed property')
-            .setDesc('Daily-note frontmatter property containing the marks completed.')
-            .addText(text => text
-                .setPlaceholder('marksCompleted')
-                .setValue(this.plugin.settings.revisionCompletedProperty)
-                .onChange(async value => {
-                    const property = value.trim() || DEFAULT_SETTINGS.revisionCompletedProperty;
-                    if (!/^[A-Za-z_][\w-]*$/.test(property)
-                        || property === this.plugin.settings.revisionScoredProperty) {
-                        new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
-                        return;
-                    }
-                    this.plugin.settings.revisionCompletedProperty = property;
-                    await this.plugin.saveSettings();
-                    this.plugin._refreshDashboards();
-                }));
-
-        new Setting(containerEl)
-            .setName('Revision error log path')
-            .setDesc('Vault-relative Markdown path or template. Use {subjectName} to write errors to each subject’s own log; topic suggestions come from subjects/{subjectName}/notes.')
-            .addText(text => text
-                .setPlaceholder('subjects/{subjectName}/error log.md')
-                .setValue(this.plugin.settings.revisionErrorLogPath)
-                .onChange(async value => {
-                    const path = value.trim().replace(/^\/+/, '');
-                    if (path.split('/').includes('..')
-                        || (path.includes('{subjectName}') && path.split('{subjectName}').length !== 2)) {
-                        new Notice('Habit Radar: revision error-log path must stay inside the vault.');
-                        return;
-                    }
-                    this.plugin.settings.revisionErrorLogPath = path || DEFAULT_SETTINGS.revisionErrorLogPath;
-                    await this.plugin.saveSettings();
-                }));
-
-        containerEl.createEl('h3', { text: 'Reminders' });
-        new Setting(containerEl)
+        const reminders = this.section('reminders', 'Reminders', 'Sub-habit reminders, at-risk warnings and startup');
+        new Setting(reminders)
             .setName('Sub-habit reminders')
             .setDesc('Show a notice with a check-in button when a timed sub-habit\'s window opens. Each sub-habit is reminded once per day.')
             .addToggle(toggle => toggle
@@ -4102,7 +4002,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(containerEl)
+        new Setting(reminders)
             .setName('At-risk warnings')
             .setDesc('Before cooldown starts, warn about unfinished non-negotiables (and the XP at stake) and streaks that would break.')
             .addToggle(toggle => toggle
@@ -4114,7 +4014,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                 }));
 
         if (this.plugin.settings.atRiskWarningsEnabled) {
-            new Setting(containerEl)
+            new Setting(reminders)
                 .setName('Warning lead time (minutes)')
                 .setDesc('How long before cooldown starts to show the at-risk warning (5–240).')
                 .addText(text => text
@@ -4128,7 +4028,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     }));
         }
 
-        new Setting(containerEl)
+        new Setting(reminders)
             .setName('Open dashboard on startup')
             .setDesc('Reveal the habit dashboard when the vault opens. Clicking the status bar count also opens it.')
             .addToggle(toggle => toggle
@@ -4138,8 +4038,132 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                 }));
 
-        containerEl.createEl('h3', { text: 'Automation system' });
-        new Setting(containerEl)
+        const water = this.section('water', 'Water', st.waterEnabled ? 'On' : 'Off');
+        new Setting(water)
+            .setName('Enable water bonus')
+            .setDesc('Use water logged in the daily note to increase XP.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.waterEnabled)
+                .onChange(async value => {
+                    this.plugin.settings.waterEnabled = value;
+                    await this.plugin.saveSettings();
+                    this.display();
+                    this.plugin._refreshDashboards();
+                }));
+        if (st.waterEnabled) {
+            new Setting(water)
+                .setName('Water property')
+                .setDesc('Frontmatter property containing the amount of water in millilitres.')
+                .addText(text => text
+                    .setPlaceholder('water')
+                    .setValue(this.plugin.settings.waterProperty)
+                    .onChange(async value => {
+                        this.plugin.settings.waterProperty = value.trim() || DEFAULT_SETTINGS.waterProperty;
+                        await this.plugin.saveSettings();
+                        this.plugin._refreshDashboards();
+                    }));
+
+            this.addNumberSetting(water, 'Water per command (ml)', 'Amount added by the Add water command and dashboard button.', 'waterIncrement', 1);
+            this.addNumberSetting(water, 'Water scale (ml)', 'Water amount that provides a 1× XP multiplier increase.', 'waterScale', 1);
+            this.addNumberSetting(water, 'Maximum water multiplier', 'Maximum XP multiplier from water.', 'waterCapMult', 1);
+        }
+
+        const revision = this.section('revision', 'Revision', st.revisionEnabled ? 'On' : 'Off');
+        new Setting(revision)
+            .setName('Enable revision score bonus')
+            .setDesc('Use marks scored compared with marks completed in the daily note to increase XP.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.revisionEnabled)
+                .onChange(async value => {
+                    this.plugin.settings.revisionEnabled = value;
+                    await this.plugin.saveSettings();
+                    this.display();
+                    this.plugin._refreshDashboards();
+                }));
+        if (st.revisionEnabled) {
+            new Setting(revision)
+                .setName('Marks scored property')
+                .setDesc('Daily-note frontmatter property containing the marks scored.')
+                .addText(text => text
+                    .setPlaceholder('marksScored')
+                    .setValue(this.plugin.settings.revisionScoredProperty)
+                    .onChange(async value => {
+                        const property = value.trim() || DEFAULT_SETTINGS.revisionScoredProperty;
+                        if (!/^[A-Za-z_][\w-]*$/.test(property)
+                            || property === this.plugin.settings.revisionCompletedProperty) {
+                            new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
+                            return;
+                        }
+                        this.plugin.settings.revisionScoredProperty = property;
+                        await this.plugin.saveSettings();
+                        this.plugin._refreshDashboards();
+                    }));
+
+            new Setting(revision)
+                .setName('Marks completed property')
+                .setDesc('Daily-note frontmatter property containing the marks completed.')
+                .addText(text => text
+                    .setPlaceholder('marksCompleted')
+                    .setValue(this.plugin.settings.revisionCompletedProperty)
+                    .onChange(async value => {
+                        const property = value.trim() || DEFAULT_SETTINGS.revisionCompletedProperty;
+                        if (!/^[A-Za-z_][\w-]*$/.test(property)
+                            || property === this.plugin.settings.revisionScoredProperty) {
+                            new Notice('Habit Radar: revision properties must be distinct simple YAML keys.');
+                            return;
+                        }
+                        this.plugin.settings.revisionCompletedProperty = property;
+                        await this.plugin.saveSettings();
+                        this.plugin._refreshDashboards();
+                    }));
+
+            new Setting(revision)
+                .setName('Revision error log path')
+                .setDesc('Vault-relative Markdown path or template. Use {subjectName} to write errors to each subject’s own log; topic suggestions come from subjects/{subjectName}/notes.')
+                .addText(text => text
+                    .setPlaceholder('subjects/{subjectName}/error log.md')
+                    .setValue(this.plugin.settings.revisionErrorLogPath)
+                    .onChange(async value => {
+                        const path = value.trim().replace(/^\/+/, '');
+                        if (path.split('/').includes('..')
+                            || (path.includes('{subjectName}') && path.split('{subjectName}').length !== 2)) {
+                            new Notice('Habit Radar: revision error-log path must stay inside the vault.');
+                            return;
+                        }
+                        this.plugin.settings.revisionErrorLogPath = path || DEFAULT_SETTINGS.revisionErrorLogPath;
+                        await this.plugin.saveSettings();
+                    }));
+        }
+
+        if (st.waterEnabled || st.revisionEnabled) {
+            const daily = this.section('daily', 'Daily notes', 'Where water and revision values are read from');
+            new Setting(daily)
+                .setName('Daily note folder')
+                .setDesc('Folder for daily notes; leave blank if notes are in the vault root.')
+                .addText(text => text
+                    .setPlaceholder('Daily')
+                    .setValue(this.plugin.settings.dailyNoteFolder)
+                    .onChange(async value => {
+                        this.plugin.settings.dailyNoteFolder = value.trim().replace(/^\/+|\/+$/g, '');
+                        await this.plugin.saveSettings();
+                        this.plugin._refreshDashboards();
+                    }));
+
+            new Setting(daily)
+                .setName('Daily note date format')
+                .setDesc('Moment.js date format used to find the daily note.')
+                .addText(text => text
+                    .setPlaceholder('YYYY-MM-DD')
+                    .setValue(this.plugin.settings.dailyNoteFormat)
+                    .onChange(async value => {
+                        this.plugin.settings.dailyNoteFormat = value.trim() || DEFAULT_SETTINGS.dailyNoteFormat;
+                        await this.plugin.saveSettings();
+                        this.plugin._refreshDashboards();
+                    }));
+        }
+
+        const automation = this.section('automation', 'Automation', !Platform.isDesktopApp ? 'Desktop only' : st.pythonScriptPath ? 'Daily script on' : 'Daily script off');
+        new Setting(automation)
             .setName('Daily Python script')
             .setDesc('Optional .py file to run once per day when the vault is open. Use a vault-relative or absolute path; desktop only.')
             .addText(text => text
@@ -4150,7 +4174,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(containerEl)
+        new Setting(automation)
             .setName('Python executable')
             .setDesc('Executable name or path used to run the daily script.')
             .addText(text => text
@@ -4161,7 +4185,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                 }));
 
-        new Setting(containerEl)
+        new Setting(automation)
             .setName('Test daily script')
             .setDesc('Run the configured script immediately without changing its automatic daily run.')
             .addButton(button => button
@@ -4171,16 +4195,22 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     console.error('[HabitRadar] manual Python script run failed:', error);
                     new Notice('Habit Radar: could not run the Python script. See the developer console.');
                 })));
+    }
 
-        containerEl.createEl('h3', { text: 'Sub-habit system' });
-        new Setting(containerEl)
-            .setName('Non-negotiable sub-habits')
-            .setDesc('Select up to three sub-habits. If any scheduled selection is incomplete one hour after cooldown starts, all monthly XP earned that day is removed.');
-        const nonNegotiableList = containerEl.createEl('div', { cls: 'habit-nn-list' });
-        this.renderNonNegotiables(nonNegotiableList).catch(err => {
-            console.error('[HabitRadar] unable to load non-negotiable settings:', err);
-            new Notice('Habit Radar: could not load non-negotiable sub-habits.');
+    // A foldable group; open/closed state survives re-renders of the tab.
+    section(key, title, hint) {
+        this.openSections ??= new Set(['habits']);
+        const details = this.containerEl.createEl('details', { cls: 'hr-settings-section' });
+        details.dataset.key = key;
+        details.open = this.openSections.has(key);
+        const summary = details.createEl('summary', { cls: 'hr-settings-summary' });
+        summary.createEl('span', { cls: 'hr-settings-title', text: title });
+        if (hint) summary.createEl('span', { cls: 'hr-settings-hint', text: hint });
+        details.addEventListener('toggle', () => {
+            if (details.open) this.openSections.add(key);
+            else this.openSections.delete(key);
         });
+        return details.createEl('div', { cls: 'hr-settings-body' });
     }
 
     async renderNonNegotiables(containerEl) {

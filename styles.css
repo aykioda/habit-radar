@@ -1220,3 +1220,33 @@ body {
   .habit-checkin-pill.hcp-clickable { touch-action: manipulation; }
   .subchip-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 }
+
+/* ── Settings: foldable system groups ── */
+.hr-settings-section {
+  margin-bottom: 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.hr-settings-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.hr-settings-summary::-webkit-details-marker { display: none; }
+.hr-settings-summary::before {
+  content: '›';
+  display: inline-block;
+  width: 10px;
+  color: var(--text-muted);
+  transition: transform .15s ease;
+}
+.hr-settings-section[open] > .hr-settings-summary::before { transform: rotate(90deg); }
+.hr-settings-title { font-weight: 600; font-size: var(--font-ui-medium); }
+.hr-settings-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.hr-settings-body { padding: 0 14px 6px; border-top: 1px solid var(--background-modifier-border); }
+.hr-settings-body > .setting-item:first-child { border-top: none; }
