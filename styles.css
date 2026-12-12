@@ -1806,3 +1806,10 @@ body {
     font-size: 10px;
   }
 }
+
+/* ── Nudge notices ── */
+.habit-nudge-title { font-weight: 600; }
+.habit-nudge-line { margin-top: 2px; opacity: 0.85; }
+.habit-nudge-actions { display: flex; gap: 6px; margin-top: 8px; }
+.habit-nudge-button { font-size: var(--font-ui-smaller); padding: 2px 10px; cursor: pointer; }
+.habit-nudge-button:first-child { background: var(--interactive-accent); color: var(--text-on-accent); }
