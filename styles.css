@@ -1250,3 +1250,22 @@ body {
 .hr-settings-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .hr-settings-body { padding: 0 14px 6px; border-top: 1px solid var(--background-modifier-border); }
 .hr-settings-body > .setting-item:first-child { border-top: none; }
+
+/* ── Term break ── */
+.hr-term-break {
+  background-color: color-mix(in srgb, var(--hr-break-bg) 16%, var(--background-primary)) !important;
+}
+.hr-term-break .hr-settings-section {
+  background: color-mix(in srgb, var(--hr-break-bg) 10%, var(--background-secondary));
+}
+.habit-term-break-banner {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--hr-break-bg, #2a9d8f) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--hr-break-bg, #2a9d8f) 55%, transparent);
+}
+.hr-settings-note { margin: 10px 0 2px; }
+.hr-input-invalid { border-color: var(--text-error) !important; }

@@ -23,6 +23,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
 - The dashboard lists every habit with all of today's sub-habits underneath, each with its own check-in button (with its time, if it has one). The pill on the habit row checks in the next sub-habit.
 - Every check-in notification has an **Undo** button for a few seconds.
+- Term break mode: a separate set of sub-habits for school or university breaks, switched on manually or by scheduled dates, with a tinted background so it's obvious which set is active.
 - Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.
 
@@ -81,6 +82,8 @@ subHabits:
     days: [0, 6]
 ```
 
+Add `mode: term` or `mode: break` to make a sub-habit term-only or break-only; without `mode` it's active in both (see [Term break mode](#term-break-mode)).
+
 `days` can be any list of weekday numbers from `0` (Sunday) through `6` (Saturday); legacy `weekdays` and `weekends` values remain supported and are migrated when saved. Omit `days` for every day. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
 
 When a habit note is loaded, older parallel-array sub-habit fields are automatically consolidated into the structured `subHabits` format above. Existing sub-habit IDs, completion progress, actions, and chain prerequisites are preserved.
@@ -92,12 +95,25 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 - **Open Habit Dashboard** — open today's habit dashboard.
 - **Open Statistics and Achievement Progress** — open the separate statistics and achievement progress page.
 - **Check in habit…** — pick any sub-habit that can be checked in right now and check it in without opening the dashboard. Assign it a hotkey for one-keystroke check-ins.
+- **Toggle term break mode** — switch between term and break sub-habits.
 - **Toggle Flex Mode** — enable or disable Flex Mode, which allows timed habits outside their normal time window.
 - **Edit sub-habits (all habits)** — add, remove, reorder, or configure sub-habits across habit notes.
 - **Add water** — add the configured water amount to today's daily note.
 - **Add revision score** — record a score and, for missed marks, log topics and corrections.
 - **Open achievement graph** — view the achievement tree.
 - **Re-check achievements now** — re-evaluate achievement progress.
+
+## Term break mode
+
+Each sub-habit can be active in term, in term breaks, or in both (the default). Set this under **Schedule, actions and chain → Active in** in the sub-habit editor, or with `mode: term` / `mode: break` in the note's `subHabits` entries.
+
+While term break mode is on:
+
+- The dashboard, quick check-in and reminders only show sub-habits that are active in breaks.
+- A habit with no break sub-habits is hidden. It isn't scheduled, so it doesn't break streaks or count towards slump detection, completion rings or statistics. Streaks carry over the break: completing a habit on its first scheduled day after the break continues its streak.
+- The dashboard, Statistics page and Habit Radar settings are tinted with **Break background colour**, and the dashboard shows a "Term break" banner.
+
+Turn it on with the **Toggle term break mode** command or the **Term break mode** switch in the **Term break** settings section. To have it turn on automatically, list break dates there, one per line (`2026-12-19 to 2027-01-05`, or a single `YYYY-MM-DD` date). Scheduled breaks can't be switched off early with the toggle; edit the dates instead. Days on which break mode was switched on manually are remembered, so past streaks and statistics stay correct after it's turned off.
 
 ## Slump mode
 
