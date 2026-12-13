@@ -49,6 +49,9 @@ const DEFAULT_SETTINGS = {
     nonNegotiables: [],
     flexModeActive: false,
     pauseCooldownInSlump: true,
+    termBreakManual: false,
+    termBreakRanges: '',
+    termBreakColor: '#2a9d8f',
     pythonScriptPath: '',
     pythonExecutable: 'python3',
     remindersEnabled: true,
@@ -152,11 +155,16 @@ function applyMonthlyXP(liveState, delta) {
 
 /* ── Streak engine ───────────────────────────────────────────── */
 
-// Find the previous scheduled date.
-function previousScheduledDate(dateStr, activeDays, lookback = 14) {
+// `schedule` is a weekday array or a predicate taking a moment.
+function scheduledOn(schedule, m) {
+    return typeof schedule === 'function' ? schedule(m) : schedule.includes(m.day());
+}
+
+// Find the previous scheduled date. The lookback spans a long term break.
+function previousScheduledDate(dateStr, activeDays, lookback = 60) {
     let cursor = moment(dateStr, DATE_FMT).subtract(1, 'day');
     for (let i = 0; i < lookback; i++) {
-        if (activeDays.includes(cursor.day())) return cursor.format(DATE_FMT);
+        if (scheduledOn(activeDays, cursor)) return cursor.format(DATE_FMT);
         cursor.subtract(1, 'day');
     }
     return null;
@@ -186,7 +194,7 @@ function countMissedDays(activeDays, lastCompletedDate, todayKey) {
     const today = moment(todayKey, DATE_FMT);
     let missed = 0;
     while (cursor.isBefore(today, 'day') && missed < MISSED_DAYS_CAP) {
-        if (activeDays.includes(cursor.day())) missed++;
+        if (scheduledOn(activeDays, cursor)) missed++;
         cursor.add(1, 'day');
     }
     return missed;
@@ -274,7 +282,7 @@ function calcOverallData(habits) {
         }
 
     const fractionDoneOn = dateStr => {
-        const scheduled = habits.filter(h => h.activeDays.includes(moment(dateStr).day()));
+        const scheduled = habits.filter(h => habitScheduledOn(h, moment(dateStr, DATE_FMT)));
         if (!scheduled.length) return null;
         const done = completedMap[dateStr] ?? new Set();
         return scheduled.filter(h => done.has(h.file.basename)).length / scheduled.length;
@@ -285,7 +293,7 @@ function calcOverallData(habits) {
     if (fractionDoneOn(cursor.format(DATE_FMT)) === 1) { streak++; cursor.subtract(1,'day'); }
     else cursor.subtract(1,'day');
     for (let i = 0; i < BITMAP_WINDOW_DAYS; i++) {
-        if (!habits.some(h => h.activeDays.includes(cursor.day()))) { cursor.subtract(1,'day'); continue; }
+        if (!habits.some(h => habitScheduledOn(h, cursor))) { cursor.subtract(1,'day'); continue; }
         if (fractionDoneOn(cursor.format(DATE_FMT)) === 1) { streak++; cursor.subtract(1,'day'); }
         else break;
     }
@@ -327,6 +335,49 @@ function momentInCooldown(m, settings) {
     return m.isSameOrAfter(start) && m.isSameOrBefore(end);
 }
 
+/* ── Term break ─────────────────────────────────────────────── */
+// Synced from settings and run state by the plugin.
+const _termBreak = { manual: false, ranges: [], dates: new Set() };
+
+function parseBreakRanges(text) {
+    const date = '(\\d{4}-\\d{2}-\\d{2})';
+    const pattern = new RegExp(`^${date}(?:\\s*(?:to|–|—|→|-)\\s*${date})?$`);
+    const ranges = [], invalid = [];
+    String(text || '').split('\n').map(line => line.trim()).filter(Boolean).forEach(line => {
+        const m = line.match(pattern);
+        const start = m && moment(m[1], DATE_FMT, true);
+        const end = m && moment(m[2] || m[1], DATE_FMT, true);
+        if (!m || !start.isValid() || !end.isValid() || end.isBefore(start)) invalid.push(line);
+        else ranges.push({ start: m[1], end: m[2] || m[1] });
+    });
+    return { ranges, invalid };
+}
+
+function breakRangeFor(dateKey) {
+    return _termBreak.ranges.find(range => dateKey >= range.start && dateKey <= range.end) || null;
+}
+
+function isTermBreakOn(dateKey = hrNow().format(DATE_FMT)) {
+    if (breakRangeFor(dateKey)) return true;
+    return dateKey === hrNow().format(DATE_FMT) ? _termBreak.manual : _termBreak.dates.has(dateKey);
+}
+
+// Sub-habit mode: 'term', 'break', or '' for both.
+function normalizeSlotMode(value) {
+    return value === 'term' || value === 'break' ? value : '';
+}
+
+function slotModeActive(mode, onBreak) {
+    return !mode || mode === (onBreak ? 'break' : 'term');
+}
+
+// Whether a habit has any sub-habit due on a given day (weekday and term/break mode).
+function habitScheduledOn(h, m) {
+    if (!h.activeDays.includes(m.day())) return false;
+    const onBreak = isTermBreakOn(m.format(DATE_FMT));
+    return h.slotRecords.some(record => record.days.includes(m.day()) && slotModeActive(record.mode, onBreak));
+}
+
 // Set from loaded habits: no fully completed day in over a week pauses cooldown.
 let _cooldownPaused = false;
 
@@ -345,7 +396,7 @@ function detectSlump(habits, now = hrNow()) {
     for (let offset = 0; offset <= 7; offset++) {
         const day = now.clone().subtract(offset, 'days');
         const key = day.format(DATE_FMT);
-        const scheduled = habits.filter(h => h.activeDays.includes(day.day())
+        const scheduled = habits.filter(h => habitScheduledOn(h, day)
             && (!h.file.stat?.ctime || moment(h.file.stat.ctime).isSameOrBefore(day, 'day')));
         if (!scheduled.length) return false;
         if (scheduled.every(h => h.instanceSet.has(key))) return false;
@@ -468,7 +519,7 @@ function slotRecords(fm) {
                 return {
                     id: '', name: (at < 0 ? withoutMode : withoutMode.slice(0, at)).trim(),
                     time: at < 0 ? 'any' : withoutMode.slice(at + 1).trim(),
-                    days: normalizeSlotDays(mode), action: '', dependsOn: '', origin: index,
+                    days: normalizeSlotDays(mode), action: '', dependsOn: '', mode: '', origin: index,
                 };
             }
             const item = sourceItem && typeof sourceItem === 'object' && !Array.isArray(sourceItem)
@@ -481,6 +532,7 @@ function slotRecords(fm) {
                 days: normalizeSlotDays(item.days),
                 action: String(item.action ?? ''),
                 dependsOn: String(item.dependsOn ?? ''),
+                mode: normalizeSlotMode(item.mode),
                 origin: index,
             };
         });
@@ -499,14 +551,16 @@ function slotRecords(fm) {
         days: normalizeSlotDays(dayModes[index]),
         action: typeof actions[index] === 'string' ? actions[index] : '',
         dependsOn: typeof dependencies[index] === 'string' ? dependencies[index] : '',
+        mode: '',
         origin: index,
     }));
 }
 
 function parseSlots(fm, dateKey = hrNow().format(DATE_FMT), includeAllDays = false) {
     const day = moment(dateKey, DATE_FMT).day();
+    const onBreak = isTermBreakOn(dateKey);
     const slots = slotRecords(fm)
-        .filter(record => includeAllDays || record.days.includes(day))
+        .filter(record => includeAllDays || (record.days.includes(day) && slotModeActive(record.mode, onBreak)))
         .map(record => {
             const s = String(record.time ?? 'any').trim().toLowerCase();
             const name = record.name;
@@ -515,6 +569,7 @@ function parseSlots(fm, dateKey = hrNow().format(DATE_FMT), includeAllDays = fal
                 action: record.action,
                 dependsOn: record.dependsOn,
                 days: record.days,
+                mode: record.mode,
                 origin: record.origin,
             };
             if (s === 'any') return { type: 'any', name, ...m };
@@ -773,6 +828,7 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
                 ...(record.days.length < WEEK_DAYS.length ? { days: record.days } : {}),
                 ...(record.action ? { action: record.action } : {}),
                 ...(record.dependsOn ? { dependsOn: record.dependsOn } : {}),
+                ...(record.mode ? { mode: record.mode } : {}),
             };
         });
         const isCanonical = Array.isArray(f.subHabits)
@@ -839,6 +895,8 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
 
     const activeDays = (Array.isArray(fm.target) ? fm.target : [fm.target ?? 0]).map(Number);
     const { timeless, slots, timesPerDay } = parseSlots(fm, today);
+    const records = slotRecords(fm);
+    const schedule = m => habitScheduledOn({ activeDays, slotRecords: records }, m);
 
     // The bitmap is read-only here; it only feeds history displays.
     const bitmapHex   = fm.completionBitmap || '';
@@ -887,7 +945,7 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
         ?? (xpTodayDate ? moment(xpTodayDate, DATE_FMT).format('YYYY-MM') : null);
 
     // Completion requires a recorded streak update, not just a matching slot count.
-    const todayActive = activeDays.includes(moment(today).day());
+    const todayActive = activeDays.includes(moment(today, DATE_FMT).day()) && slots.length > 0;
     const doneToday   = todayActive && lastCompletedDate === today;
 
     return {
@@ -897,9 +955,10 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
         activeDays, timeless, slots, timesPerDay,
         instanceSet, instances,   // display-only, decoded from the bitmap
         bitmapHex, bitmapEpoch,
-        streak: currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, today),
+        slotRecords: records, schedule,
+        streak: currentStreakDisplay(streakCurrent, lastCompletedDate, schedule, today),
         streakCurrent, streakBest, lastCompletedDate, totalCompletions, totalChecks, verifiedChecks,
-        missed: countMissedDays(activeDays, lastCompletedDate, today),
+        missed: countMissedDays(schedule, lastCompletedDate, today),
         level, xp, xpNeeded: xpForLevel(level),
         monthlyLevel, monthlyXp, monthlyXpNeeded: xpForLevel(monthlyLevel), monthKey,
         monthlyHistory,
@@ -1007,7 +1066,7 @@ function makeLiveState(h) {
 function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0, revisionMultiplier = 1) {
     liveState.totalChecks = (liveState.totalChecks || 0) + 1;
     liveState.verifiedChecks = (liveState.verifiedChecks || 0) + 1;
-    const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
+    const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
     const base = xpPerPress(streak, penalty);
     const chainBonus = base * (chainMultiplier - 1);
     const waterBonus = (base + chainBonus) * (waterMultiplier - 1);
@@ -1028,12 +1087,12 @@ function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainM
     const finished = liveState.slotsDoneToday.length >= h.timesPerDay;
     if (finished) {
         liveState.set.add(h.todayKey);
-        bumpStreakOnComplete(liveState, h.activeDays, h.todayKey);
+        bumpStreakOnComplete(liveState, h.schedule, h.todayKey);
         const bm = markBitmapDone(liveState.bitmapHex, liveState.bitmapEpoch, h.todayKey);
         liveState.bitmapHex   = bm.completionBitmap;
         liveState.bitmapEpoch = bm.bitmapEpoch;
     }
-    const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
+    const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
     const achievement = finished && [7, 30, 365].includes(newStreak) ? newStreak : null;
     return {
         earned, finished, base, streakBonus: base - BASE_XP, waterBonus, revisionBonus, chainBonus, randomBonus, comboBonus,
@@ -1152,7 +1211,7 @@ function buildCompactRow(h, liveState, opts = {}) {
             if (isDone)       segEl.textContent = '✓';
             else if (done > 0) segEl.textContent = `${done}/${total}`;
             else {
-                const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.activeDays, h.todayKey);
+                const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
                 segEl.textContent = streak > 0 ? `+${streak}🔥` : '＋';
             }
         }
@@ -1204,16 +1263,21 @@ class HabitDashboardView extends ItemView {
         const scrollTop = root.querySelector('.habit-dashboard-scroll')?.scrollTop ?? 0;
         root.empty();
         root.addClass('habit-dashboard-view');
+        this.plugin._applyBreakTint(root);
         const scroll = root.createEl('div', { cls: 'habit-dashboard-scroll' });
         window.requestAnimationFrame(() => { if (scroll.isConnected) scroll.scrollTop = scrollTop; });
 
         this._buildCooldownStarted(scroll);
+        if (isTermBreakOn()) {
+            const range = breakRangeFor(hrNow().format(DATE_FMT));
+            scroll.createEl('div', { cls: 'habit-term-break-banner',
+                text: range ? `🏖 Term break until ${moment(range.end, DATE_FMT).format('D MMM')}` : '🏖 Term break' });
+        }
         if (s.flexModeActive) {
             scroll.createEl('div', { cls: 'habit-flex-mode-banner', text: 'Flex Mode is active' });
         }
         const today = hrNow();
-        const dow = today.day();
-        const scheduled = habits.filter(h => h.activeDays.includes(dow) && h.slots.length > 0);
+        const scheduled = habits.filter(h => h.todayActive);
         this._buildNonNegotiableSummary(scroll, habits);
         if (s.waterEnabled) this._buildWaterCard(scroll);
         if (s.revisionEnabled) this._buildRevisionCard(scroll);
@@ -1294,7 +1358,7 @@ class HabitDashboardView extends ItemView {
 
     _completionForDate(habits, date) {
         const dateKey = date.format(DATE_FMT);
-        const scheduled = habits.filter(habit => habit.activeDays.includes(date.day()));
+        const scheduled = habits.filter(habit => habitScheduledOn(habit, date));
         const completed = scheduled.filter(habit => habit.instanceSet.has(dateKey)).length;
         return {
             scheduled: scheduled.length,
@@ -1310,7 +1374,7 @@ class HabitDashboardView extends ItemView {
             const end = hrNow().startOf('day');
             let scheduled = 0, completed = 0;
             for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
-                if (!habit.activeDays.includes(day.day())) continue;
+                if (!habitScheduledOn(habit, day)) continue;
                 scheduled++;
                 if (habit.instanceSet.has(day.format(DATE_FMT))) completed++;
             }
@@ -1616,6 +1680,7 @@ class HabitProgressView extends ItemView {
         if (sequence !== this._renderSequence) return;
         const scrollTop = root.scrollTop;
         root.empty();
+        this.plugin._applyBreakTint(root);
         root.appendChild(scroll);
         root.scrollTop = scrollTop;
     }
@@ -2037,6 +2102,7 @@ class SubHabitEditor {
                 actionValue: ai < 0 ? ''     : String(s.action).slice(ai + 1),
                 dependsOn: s.dependsOn || '',
                 days: normalizeSlotDays(s.days),
+                mode: normalizeSlotMode(s.mode),
             };
         });
 
@@ -2061,6 +2127,7 @@ class SubHabitEditor {
                 actionType: 'none',
                 actionValue: '',
                 dependsOn: '',
+                mode: '',
             });
             this.render();
             this.queueAutosave();
@@ -2109,7 +2176,10 @@ class SubHabitEditor {
             this.queueAutosave();
         };
         const options = el.createEl('details', { cls: 'habit-subedit-extra' });
-        options.createEl('summary', { text: 'Schedule, actions and chain' });
+        const optionsSummary = options.createEl('summary');
+        const summarize = () => optionsSummary.setText('Schedule, actions and chain'
+            + (row.mode === 'term' ? ' · term only' : row.mode === 'break' ? ' · break only' : ''));
+        summarize();
         const days = options.createEl('div', { cls: 'habit-subedit-days' });
         const dayInputs = [];
         WEEK_DAYS.forEach(day => {
@@ -2125,6 +2195,14 @@ class SubHabitEditor {
                 this.queueAutosave();
             };
         });
+        const modeRow = options.createEl('div', { cls: 'habit-subedit-chain' });
+        modeRow.createEl('span', { text: 'Active in' });
+        const modeSelect = modeRow.createEl('select');
+        [['', 'Term and break'], ['term', 'Term only'], ['break', 'Term break only']].forEach(([value, text]) => {
+            modeSelect.createEl('option', { text }).value = value;
+        });
+        modeSelect.value = row.mode || '';
+        modeSelect.onchange = () => { row.mode = modeSelect.value; summarize(); this.queueAutosave(); };
         const chainRow = options.createEl('div', { cls: 'habit-subedit-chain' });
         chainRow.createEl('span', { text: 'Chain after' });
         const dependency = chainRow.createEl('select');
@@ -2381,6 +2459,14 @@ class HabitRadarPlugin extends Plugin {
             },
         });
         this.addCommand({
+            id: 'toggle-term-break',
+            name: 'Toggle term break mode',
+            callback: () => this._setTermBreak(!isTermBreakOn()).catch(error => {
+                console.error('[HabitRadar] unable to toggle term break mode:', error);
+                new Notice('Habit Radar: could not update term break mode.');
+            }),
+        });
+        this.addCommand({
             id: 'edit-sub-habits-all',
             name: 'Edit sub-habits (all habits)',
             callback: () => this._editSubHabits(),
@@ -2466,8 +2552,52 @@ class HabitRadarPlugin extends Plugin {
                 delete evidence[`${key}EventId`];
             }
         }
+        this.settings.termBreakManual = this.settings.termBreakManual === true;
+        if (this._syncTermBreak()) evidenceNeedsSave = true;
         if (evidenceNeedsSave) await this._saveAll();
     }
+
+    // Pushes term break settings into the shared state used by slot parsing and
+    // records manual break days so past days are scheduled correctly. Returns
+    // whether run state changed.
+    _syncTermBreak() {
+        _termBreak.manual = this.settings.termBreakManual === true;
+        _termBreak.ranges = parseBreakRanges(this.settings.termBreakRanges).ranges;
+        const today = hrNow().format(DATE_FMT);
+        const cutoff = hrNow().subtract(BITMAP_WINDOW_DAYS, 'days').format(DATE_FMT);
+        const before = Array.isArray(this.runState.termBreakDates) ? this.runState.termBreakDates : [];
+        const dates = new Set(before.filter(date => typeof date === 'string' && date >= cutoff));
+        if (_termBreak.manual) dates.add(today);
+        else dates.delete(today);
+        _termBreak.dates = dates;
+        const next = [...dates].sort();
+        if (JSON.stringify(next) === JSON.stringify(before)) return false;
+        this.runState.termBreakDates = next;
+        return true;
+    }
+
+    _applyBreakTint(el) {
+        const on = isTermBreakOn();
+        el.toggleClass('hr-term-break', on);
+        if (on) el.style.setProperty('--hr-break-bg', this.settings.termBreakColor || DEFAULT_SETTINGS.termBreakColor);
+        else el.style.removeProperty('--hr-break-bg');
+    }
+
+    async _setTermBreak(on) {
+        const today = hrNow().format(DATE_FMT);
+        const range = breakRangeFor(today);
+        if (!on && range) {
+            new Notice(`Habit Radar: term break is scheduled until ${range.end}. Edit the break dates in settings to end it early.`);
+            return;
+        }
+        this.settings.termBreakManual = on;
+        await this.saveSettings();
+        this._refreshDashboards();
+        this._refreshProgressViews();
+        this.settingsTab?.display();
+        new Notice(`Habit Radar: term break mode ${on ? 'on, showing break sub-habits' : 'off, back to term sub-habits'}.`);
+    }
+
     async _saveAll() {
         const previous = this._dataWriteQueue;
         const save = () => this.saveData({
@@ -2500,6 +2630,7 @@ class HabitRadarPlugin extends Plugin {
     }
     async saveSettings() {
         this._syncAchievementSelection(this.settings.nonNegotiables || []);
+        this._syncTermBreak();
         await this._saveAll();
     }
 
@@ -2742,7 +2873,7 @@ class HabitRadarPlugin extends Plugin {
             const monthStart = today.clone().startOf('month');
             for (let day = monthStart; day.isSameOrBefore(today, 'day'); day.add(1, 'day')) {
                 for (const habit of habits) {
-                    if (!habit.activeDays.includes(day.day())) continue;
+                    if (!habitScheduledOn(habit, day)) continue;
                     scheduledDays++;
                     if (!habit.instanceSet.has(day.format(DATE_FMT))) perfectMonth = false;
                 }
@@ -2858,6 +2989,7 @@ class HabitRadarPlugin extends Plugin {
         try {
             await this.metadataReady;
             const today = hrNow().format(DATE_FMT);
+            if (this._syncTermBreak()) await this._saveAll();
             const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups, today);
             this._updateCooldownPause(habits);
             const scheduled = habits.filter(habit => habit.todayActive);
@@ -3113,6 +3245,7 @@ class HabitRadarPlugin extends Plugin {
                 ? { action: `${row.actionType}:${row.actionValue}` } : {}),
             ...(row.time.trim().toLowerCase() === 'chain' && row.dependsOn
                 ? { dependsOn: row.dependsOn } : {}),
+            ...(row.mode ? { mode: row.mode } : {}),
         }));
 
         const existingSlots = await this.listAllSubHabits();
@@ -3893,6 +4026,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
         if (rendered.length) this.openSections = new Set([...rendered].filter(d => d.open).map(d => d.dataset.key));
         containerEl.empty();
         containerEl.addClass('hr-settings');
+        this.plugin._applyBreakTint(containerEl);
         this.cooldownTimeInputs = [];
         const st = this.plugin.settings;
 
@@ -3990,6 +4124,66 @@ class HabitRadarSettingTab extends PluginSettingTab {
             console.error('[HabitRadar] unable to load non-negotiable settings:', err);
             new Notice('Habit Radar: could not load non-negotiable sub-habits.');
         });
+
+        const scheduledBreak = breakRangeFor(hrNow().format(DATE_FMT));
+        const breakHint = scheduledBreak ? `On until ${scheduledBreak.end}` : isTermBreakOn() ? 'On' : 'Off';
+        const termBreak = this.section('termBreak', 'Term break', breakHint);
+        termBreak.createEl('p', { cls: 'setting-item-description hr-settings-note',
+            text: 'In term break mode, the dashboard shows sub-habits marked "Term break only" or "Term and break" (set under Active in, in the sub-habit editor). Habits with no break sub-habits are hidden and don\'t affect streaks.' });
+        new Setting(termBreak)
+            .setName('Term break mode')
+            .setDesc(scheduledBreak ? `On by schedule until ${scheduledBreak.end}.` : 'Switch to break sub-habits now. Also available as the Toggle term break mode command.')
+            .addToggle(toggle => toggle
+                .setValue(isTermBreakOn())
+                .onChange(value => this.plugin._setTermBreak(value).catch(error => {
+                    console.error('[HabitRadar] unable to toggle term break mode:', error);
+                    new Notice('Habit Radar: could not update term break mode.');
+                }).finally(() => this.display())));
+
+        const breakDates = new Setting(termBreak)
+            .setName('Break dates')
+            .setDesc('One break per line, e.g. 2026-12-19 to 2027-01-05. Term break mode turns on automatically on these dates.');
+        breakDates.addTextArea(area => {
+            area.setPlaceholder('2026-12-19 to 2027-01-05').setValue(st.termBreakRanges);
+            area.inputEl.addEventListener('blur', async () => {
+                    const value = area.getValue();
+                    const { invalid } = parseBreakRanges(value);
+                    area.inputEl.toggleClass('hr-input-invalid', invalid.length > 0);
+                    breakDates.setDesc(invalid.length
+                        ? `Not understood: ${invalid.join('; ')}. Use YYYY-MM-DD to YYYY-MM-DD.`
+                        : 'One break per line, e.g. 2026-12-19 to 2027-01-05. Term break mode turns on automatically on these dates.');
+                    if (invalid.length) return;
+                    st.termBreakRanges = value;
+                    await this.plugin.saveSettings();
+                    this.plugin._refreshDashboards();
+                    this.plugin._refreshProgressViews();
+                    this.plugin._applyBreakTint(this.containerEl);
+            });
+            area.inputEl.rows = 3;
+        });
+
+        new Setting(termBreak)
+            .setName('Break background colour')
+            .setDesc('Tints the dashboard, statistics page and these settings while term break mode is on.')
+            .addColorPicker(picker => picker
+                .setValue(st.termBreakColor)
+                .onChange(async value => {
+                    st.termBreakColor = value;
+                    await this.plugin.saveSettings();
+                    this.plugin._refreshDashboards();
+                    this.plugin._refreshProgressViews();
+                    this.plugin._applyBreakTint(this.containerEl);
+                }))
+            .addExtraButton(button => button
+                .setIcon('rotate-ccw')
+                .setTooltip('Reset colour')
+                .onClick(async () => {
+                    st.termBreakColor = DEFAULT_SETTINGS.termBreakColor;
+                    await this.plugin.saveSettings();
+                    this.plugin._refreshDashboards();
+                    this.plugin._refreshProgressViews();
+                    this.display();
+                }));
 
         const reminders = this.section('reminders', 'Reminders', 'Sub-habit reminders, at-risk warnings and startup');
         new Setting(reminders)
