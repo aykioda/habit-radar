@@ -1269,3 +1269,17 @@ body {
 }
 .hr-settings-note { margin: 10px 0 2px; }
 .hr-input-invalid { border-color: var(--text-error) !important; }
+
+/* Finished habits: header row only, grouped at the bottom */
+.habit-inline-entry.habit-inline-done {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  transition: opacity .2s ease;
+}
+.habit-dashboard-view .habit-inline-done > .habit-compact-row > .habit-ring-wrap,
+.habit-dashboard-view .habit-inline-done > .habit-compact-row > .habit-ring-wrap svg {
+  width: 24px !important;
+  height: 24px !important;
+}
+.habit-inline-done .habit-compact-label { font-weight: 500; }
