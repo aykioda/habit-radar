@@ -117,7 +117,7 @@ Turn it on with the **Toggle term break mode** command or the **Term break mode*
 
 ## Slump mode
 
-If none of today and the previous seven days had every scheduled habit completed, Habit Radar pauses the evening cooldown: habit cards stay visible and check-ins stay open after the cooldown start time. Completing every scheduled habit in a single day brings cooldown back. A notice appears when the pause starts and ends, and the dashboard shows a banner during cooldown hours. Days before a habit note was created are not counted, so a new setup is not treated as a slump. The non-negotiable XP penalty still applies. Turn this off with **Pause cooldown during slumps** in the **Habits** settings section.
+If none of today and the previous seven days had every scheduled habit completed, Habit Radar pauses the evening cooldown: habit cards stay visible and check-ins stay open after the cooldown start time. Completing every scheduled habit in a single day brings cooldown back. A notice appears when the pause starts and ends, and the dashboard shows a banner during cooldown hours. Days before a habit note was created are not counted, so a new setup is not treated as a slump. The non-negotiable XP penalty still applies, but its deadline moves to the end of the day, and if a penalty was already applied that day, completing every non-negotiable before midnight restores the XP. Turn this off with **Pause cooldown during slumps** in the **Habits** settings section.
 
 ## Reminders
 

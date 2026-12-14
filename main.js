@@ -1464,7 +1464,9 @@ class HabitDashboardView extends ItemView {
             text: penaltyApplied
                 ? `−${(Number(this.plugin.runState.nnPenaltyAmount) || 0).toFixed(1)} XP lost`
                 : incomplete ? `−${atRisk.toFixed(1)} XP at risk` : 'XP protected',
-            attr: { title: 'Monthly XP lost if all scheduled non-negotiables are not complete by one hour after cooldown starts' },
+            attr: { title: isCooldownPaused(this.plugin.settings)
+                ? 'Cooldown is paused: monthly XP is lost if all scheduled non-negotiables are not complete by the end of the day'
+                : 'Monthly XP lost if all scheduled non-negotiables are not complete by one hour after cooldown starts' },
         });
     }
 
@@ -3691,10 +3693,12 @@ class HabitRadarPlugin extends Plugin {
                 };
             }
             const activeSlot = h.slots[idx];
+            // slotsDoneToday is cleared after midnight; the check-in log keeps past days.
+            const logged = this.runState.achievementEvidence?.nonNegotiableDates?.[`${h.file.path}::${activeSlot.id}`] || [];
             return {
                 key: entry,
                 label: `${h.label} · ${activeSlot.name || `part ${idx + 1}`}`,
-                done: h.slotsDoneToday.includes(slotKey(activeSlot, idx)),
+                done: h.slotsDoneToday.includes(slotKey(activeSlot, idx)) || logged.includes(h.todayKey),
                 notDue: !h.todayActive,
             };
         });
@@ -3893,6 +3897,8 @@ class HabitRadarPlugin extends Plugin {
         if (!Number.isFinite(ch) || !Number.isFinite(cm)) return null;
         const now = hrNow();
         const todayStart = now.clone().startOf('day');
+        // While cooldown is paused check-ins stay open all evening, so the deadline is the end of the day.
+        if (isCooldownPaused(s)) return now.clone().subtract(1, 'day').format(DATE_FMT);
         const deadlineFor = start => start.clone().add(ch, 'hours').add(cm, 'minutes').add(1, 'hour');
         const today = now.format(DATE_FMT);
         if (now.isSameOrAfter(deadlineFor(todayStart))) return today;
@@ -3904,9 +3910,13 @@ class HabitRadarPlugin extends Plugin {
         const nn = (Array.isArray(this.settings.nonNegotiables) ? this.settings.nonNegotiables : [])
             .filter(Boolean).slice(0, 3);
         if (!nn.length) return;
+        // Before metadata is ready, today's check-ins can look empty.
+        await this.metadataReady;
+        await this._refundNonNegotiablePenalty(nn);
 
         const penaltyDate = this._nonNegotiablePenaltyDate();
-        if (!penaltyDate || this.runState.nnPenaltyDate === penaltyDate) return;
+        // Dates are only ever evaluated once and in order.
+        if (!penaltyDate || (this.runState.nnPenaltyDate && penaltyDate <= this.runState.nnPenaltyDate)) return;
 
         const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups, penaltyDate);
         const status = this._nonNegotiableStatus(habits);
@@ -3920,6 +3930,7 @@ class HabitRadarPlugin extends Plugin {
 
         let wiped = 0;
         let failed = false;
+        const breakdown = {};
         for (const h of habits) {
             let changed = false;
             let snapshot = null;
@@ -3940,6 +3951,7 @@ class HabitRadarPlugin extends Plugin {
                     fm.monthlyXp = stat.xp;
                     fm.monthlyLevel = stat.level;
                     wiped += amount;
+                    breakdown[h.file.path] = amount;
                 }
                 fm.xpToday = 0;
                 fm.xpTodayDate = null;
@@ -3964,6 +3976,7 @@ class HabitRadarPlugin extends Plugin {
             this.runState.nnPenaltyDate = penaltyDate;
             this.runState.nnPenaltyAppliedDate = penaltyDate;
             this.runState.nnPenaltyAmount = wiped;
+            this.runState.nnPenaltyBreakdown = breakdown;
             await this._saveAll();
         } else {
             this._refreshDashboards();
@@ -3971,7 +3984,57 @@ class HabitRadarPlugin extends Plugin {
             return;
         }
         this._refreshDashboards();
-        new Notice(`⚠ Non-negotiables missed — ${wiped.toFixed(1)} monthly XP removed from ${moment(penaltyDate, DATE_FMT).format('MMM D')}.`);
+        if (wiped > 0) new Notice(`⚠ Non-negotiables missed — ${wiped.toFixed(1)} monthly XP removed from ${moment(penaltyDate, DATE_FMT).format('MMM D')}.`);
+    }
+
+    // If cooldown is paused and every non-negotiable is completed on the day the
+    // penalty was applied, give the removed XP back.
+    async _refundNonNegotiablePenalty(nn) {
+        const today = hrNow().format(DATE_FMT);
+        const breakdown = this.runState.nnPenaltyBreakdown;
+        if (this.runState.nnPenaltyAppliedDate !== today || !breakdown || !isCooldownPaused(this.settings)) return;
+        const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups, today);
+        const status = this._nonNegotiableStatus(habits);
+        if (!nn.length || !status.items.every(item => item.notDue || item.done)) return;
+
+        const period = moment(today, DATE_FMT).format('YYYY-MM');
+        let refunded = 0;
+        for (const h of habits) {
+            const amount = Number(breakdown[h.file.path]);
+            if (!Number.isFinite(amount) || amount <= 0) continue;
+            let snapshot = null;
+            const ok = await safeProcessFrontMatter(this.app, h.file, fm => {
+                if (fm.monthlyPeriod !== period) return;
+                const stat = {
+                    xp: Number.isFinite(Number(fm.monthlyXp)) ? Number(fm.monthlyXp) : 0,
+                    level: Number(fm.monthlyLevel) >= 1 ? Number(fm.monthlyLevel) : 1,
+                };
+                applyXP(stat, amount);
+                fm.monthlyXp = stat.xp;
+                fm.monthlyLevel = stat.level;
+                const sameDay = fm.xpTodayDate === today;
+                fm.xpToday = (sameDay ? Number(fm.xpToday) || 0 : 0) + amount;
+                fm.xpTodayDate = today;
+                fm.xpTodayPeriod = period;
+                snapshot = { ...(this.habitBackups[h.file.path] ?? {}), icon: h.icon,
+                    monthlyXp: fm.monthlyXp, monthlyLevel: fm.monthlyLevel, monthlyPeriod: fm.monthlyPeriod };
+            });
+            if (!ok) {
+                new Notice(`Habit Radar: could not restore XP to ${h.label}; will retry.`);
+                return;
+            }
+            delete breakdown[h.file.path];
+            if (snapshot) {
+                refunded += amount;
+                await this.saveHabitBackup(h.file.path, snapshot);
+            }
+        }
+        this.runState.nnPenaltyAppliedDate = null;
+        this.runState.nnPenaltyAmount = 0;
+        this.runState.nnPenaltyBreakdown = null;
+        await this._saveAll();
+        this._refreshDashboards();
+        if (refunded > 0) new Notice(`🎯 All non-negotiables done: ${refunded.toFixed(1)} monthly XP restored.`);
     }
 
     // Return stable slot keys and labels for non-negotiable and chain selectors.
@@ -4118,7 +4181,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
                 .onClick(() => this.plugin._editSubHabits()));
         new Setting(subHabits)
             .setName('Non-negotiable sub-habits')
-            .setDesc('Select up to three sub-habits. If any scheduled selection is incomplete one hour after cooldown starts, all monthly XP earned that day is removed.');
+            .setDesc('Select up to three sub-habits. If any scheduled selection is incomplete one hour after cooldown starts (end of day while cooldown is paused), all monthly XP earned that day is removed.');
         const nonNegotiableList = subHabits.createEl('div', { cls: 'habit-nn-list' });
         this.renderNonNegotiables(nonNegotiableList).catch(err => {
             console.error('[HabitRadar] unable to load non-negotiable settings:', err);
