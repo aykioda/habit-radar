@@ -1292,8 +1292,11 @@ class HabitDashboardView extends ItemView {
             return;
         }
 
-        const timeless = scheduled.filter(h => h.timeless);
-        const timed    = scheduled.filter(h => !h.timeless);
+        const isFinished = h => h.doneToday || h.slotsDoneToday.length >= h.timesPerDay;
+        const pending  = scheduled.filter(h => !isFinished(h));
+        const finished = scheduled.filter(isFinished);
+        const timeless = pending.filter(h => h.timeless);
+        const timed    = pending.filter(h => !h.timeless);
 
         if (timeless.length) {
             scroll.createEl('div', { cls: 'habit-section-label', text: '☀' });
@@ -1302,6 +1305,10 @@ class HabitDashboardView extends ItemView {
         if (timed.length) {
             scroll.createEl('div', { cls: 'habit-section-label', text: '◷' });
             this._buildTimeline(scroll, timed);
+        }
+        if (finished.length) {
+            scroll.createEl('div', { cls: 'habit-section-label', text: `✓ Done · ${finished.length}/${scheduled.length}` });
+            finished.forEach(h => this._buildInlineEntry(scroll, h, makeLiveState(h), { finished: true }));
         }
     }
 
@@ -1521,7 +1528,7 @@ class HabitDashboardView extends ItemView {
     // A habit header (with one-tap pill for the next sub-habit) followed by every
     // sub-habit for today, each with its own check-in button.
     _buildInlineEntry(container, h, liveState, opts = {}) {
-        const { countdown = null, windDown = false, overdue = false } = opts;
+        const { countdown = null, windDown = false, overdue = false, finished = false } = opts;
         const s = this.plugin.settings;
         const doneSlots = new Set(liveState.slotsDoneToday);
         const entry = container.createEl('div', { cls: 'habit-inline-entry' + (overdue ? ' habit-overdue' : '') });
@@ -1543,7 +1550,7 @@ class HabitDashboardView extends ItemView {
 
         const render = () => {
             entry.empty();
-            const allDone = liveState.slotsDoneToday.length >= h.timesPerDay;
+            const allDone = finished || liveState.slotsDoneToday.length >= h.timesPerDay;
             entry.toggleClass('habit-inline-done', allDone);
             const nextIdx = h.slots.findIndex((slot, i) => !doneSlots.has(slotKey(slot, i)));
             const nextAllowed = nextIdx >= 0 && gateFor(nextIdx).allowed;
@@ -1556,7 +1563,7 @@ class HabitDashboardView extends ItemView {
             });
             if (windDown) row.setAttribute('title', 'Wind-down habit: can be checked in during cooldown');
             entry.appendChild(row);
-            if (h.slots.length > 1 || (h.slots[0]?.name && h.slots[0].name !== h.label)) {
+            if (!allDone && (h.slots.length > 1 || (h.slots[0]?.name && h.slots[0].name !== h.label))) {
                 entry.appendChild(buildSubHabitChips(h, liveState, h.slots, doneSlots, pressSlot, {
                     penaltyFor: idx => gateFor(idx).penalty,
                     app: this.app,
@@ -1582,13 +1589,11 @@ class HabitDashboardView extends ItemView {
             const activeSlot = timedSlots.find(sl => getSlotState(sl).state === 'active' && !isDone(sl));
             const soonSlot   = timedSlots.find(sl => getSlotState(sl).state === 'soon'   && !isDone(sl));
             const nextSlot   = timedSlots.find(sl => !isDone(sl) && ['active','soon','later'].includes(getSlotState(sl).state));
-            const allDone    = doneSlots.size >= h.slots.length;
 
             const hasLater   = timedSlots.some(sl => !isDone(sl) && getSlotState(sl).state !== 'active' && getSlotState(sl).state !== 'soon');
 
             let state;
-            if (allDone)                                                      state = 'all-done';
-            else if (activeSlot)                                              state = 'active';
+            if (activeSlot)                                              state = 'active';
             else if (soonSlot)                                                state = 'soon';
             else if (nextSlot && getSlotState(nextSlot).state === 'later')   state = 'later';
             else if (hasLater)                                                state = 'off-window';
@@ -1597,7 +1602,7 @@ class HabitDashboardView extends ItemView {
             return { h, liveState, doneSlots, activeSlot, soonSlot, nextSlot, state, windDown };
         });
 
-        const order = { 'all-done':0,'done-partial':1,'active':2,'soon':3,'off-window':4,'later':5 };
+        const order = { 'active':0,'soon':1,'off-window':2,'later':3,'done-partial':4 };
         items.sort((a,b) => order[a.state] - order[b.state]);
         items.forEach(item => this._buildTimedEntry(container, item));
     }
