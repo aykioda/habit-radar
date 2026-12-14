@@ -1101,6 +1101,18 @@ function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainM
     };
 }
 
+// Monthly level progress before and after a check-in, for the XP bar.
+function xpBarData(before, after, earned) {
+    return {
+        level: after.monthlyLevel,
+        needed: xpForLevel(after.monthlyLevel),
+        from: after.monthlyLevel > before.monthlyLevel ? 0 : before.monthlyXp,
+        to: after.monthlyXp,
+        earned,
+        leveledUp: after.monthlyLevel > before.monthlyLevel,
+    };
+}
+
 function formatXPBreakdown(result) {
     const parts = [`base ${BASE_XP}`];
     if (result.streakBonus > 0) parts.push(`streak +${result.streakBonus.toFixed(1)}`);
@@ -1295,8 +1307,26 @@ class HabitDashboardView extends ItemView {
         const isFinished = h => h.doneToday || h.slotsDoneToday.length >= h.timesPerDay;
         const pending  = scheduled.filter(h => !isFinished(h));
         const finished = scheduled.filter(isFinished);
-        const timeless = pending.filter(h => h.timeless);
-        const timed    = pending.filter(h => !h.timeless);
+        // An anytime/chain-only habit that chains after another unfinished habit is
+        // shown directly below that habit instead of in its own section.
+        const pendingPaths = new Set(pending.map(h => h.file.path));
+        const prerequisiteOf = h => {
+            if (!h.timeless) return null;
+            const ref = h.slots.find(slot => slot.type === 'chain' && slot.dependsOn)?.dependsOn;
+            const path = ref ? ref.slice(0, ref.lastIndexOf('::')) : null;
+            return path && path !== h.file.path && pendingPaths.has(path) ? path : null;
+        };
+        this._followers = new Map();
+        this._rendered = new Set();
+        pending.forEach(h => {
+            const path = prerequisiteOf(h);
+            if (!path) return;
+            if (!this._followers.has(path)) this._followers.set(path, []);
+            this._followers.get(path).push(h);
+        });
+        const leads    = pending.filter(h => !prerequisiteOf(h));
+        const timeless = leads.filter(h => h.timeless);
+        const timed    = leads.filter(h => !h.timeless);
 
         if (timeless.length) {
             scroll.createEl('div', { cls: 'habit-section-label', text: '☀' });
@@ -1504,20 +1534,19 @@ class HabitDashboardView extends ItemView {
     _buildRevisionCard(container) {
         const revision = this.plugin._revisionStatus();
         const percentage = revision.completed ? revision.scored / revision.completed * 100 : 0;
-        const tracker = container.createEl('section', { cls: 'hr-water-card hr-revision-card' });
+        const tracker = container.createEl('section', { cls: 'hr-water-card' });
         tracker.createEl('span', { cls: 'hr-water-icon', text: '📝' });
         const heading = tracker.createEl('div', { cls: 'hr-widget-heading' });
         heading.setAttribute('aria-label', 'Revision score tracker');
         heading.createEl('strong', { text: `${revision.scored}/${revision.completed} marks` });
-        heading.createEl('span', { text: `${percentage.toFixed(0)}% · ×${revision.mult.toFixed(2)}` });
-        const progressRow = tracker.createEl('div', { cls: 'hr-revision-progress-row' });
-        const content = progressRow.createEl('div', { cls: 'hr-water-content hr-revision-content' });
+        heading.createEl('span', { text: `×${revision.mult.toFixed(2)}` });
+        heading.setAttribute('title', `${percentage.toFixed(0)}% of completed marks scored`);
+        const content = tracker.createEl('div', { cls: 'hr-water-content' });
         content.createEl('div', { cls: 'hr-widget-progress' })
             .createEl('div', { attr: { style: `width:${Math.min(percentage, 100).toFixed(1)}%` } });
-        const add = progressRow.createEl('button', { cls: 'hr-water-add hr-revision-add', text: '+' });
+        const add = tracker.createEl('button', { cls: 'hr-water-add', text: '+marks' });
         add.setAttribute('type', 'button');
         add.setAttribute('aria-label', 'Add revision score');
-        add.setAttribute('title', 'Add revision score');
         add.onclick = () => this.plugin._openRevisionScoreModal();
     }
 
@@ -1528,10 +1557,14 @@ class HabitDashboardView extends ItemView {
     // A habit header (with one-tap pill for the next sub-habit) followed by every
     // sub-habit for today, each with its own check-in button.
     _buildInlineEntry(container, h, liveState, opts = {}) {
-        const { countdown = null, windDown = false, overdue = false, finished = false } = opts;
+        const { countdown = null, windDown = false, overdue = false, finished = false, chainedAfter = null } = opts;
+        if (this._rendered?.has(h.file.path)) return;
+        this._rendered?.add(h.file.path);
         const s = this.plugin.settings;
         const doneSlots = new Set(liveState.slotsDoneToday);
-        const entry = container.createEl('div', { cls: 'habit-inline-entry' + (overdue ? ' habit-overdue' : '') });
+        const entry = container.createEl('div', { cls: 'habit-inline-entry' + (overdue ? ' habit-overdue' : '')
+            + (chainedAfter ? ' habit-chained' : '') });
+        if (chainedAfter) entry.setAttribute('title', `Chained after ${chainedAfter.label}`);
         const gateFor = idx => fullSlotGate(h, h.slots[idx], idx, doneSlots, s, this._doneSubHabitKeys);
 
         const pressSlot = async (idx, segEl, e, host) => {
@@ -1574,6 +1607,9 @@ class HabitDashboardView extends ItemView {
             }
         };
         render();
+        for (const follower of this._followers?.get(h.file.path) ?? []) {
+            this._buildInlineEntry(container, follower, makeLiveState(follower), { chainedAfter: h });
+        }
     }
 
     _buildTimeline(container, timed) {
@@ -1643,12 +1679,10 @@ class HabitDashboardView extends ItemView {
                 new Notice('Habit Radar: could not save check-in, will retry next load.');
             }
             if (persisted) {
-                const detail = formatXPBreakdown(reward);
-                const details = [`+${earned.toFixed(1)} XP (${detail})`];
-                if (reward.leveledUp) details.push(`Level up! Monthly Lv${liveState.monthlyLevel} · lifetime Lv${liveState.level}`);
+                const details = [formatXPBreakdown(reward)];
                 if (reward.achievement) details.push(`🏅 ${reward.achievement}-day streak milestone!`);
                 this.plugin._notifyCheckin(`${h.label} · ${slotName || 'check-in'}`, details.join(' · '),
-                    () => this.plugin._undoCheckin(h, before, reward.finished));
+                    () => this.plugin._undoCheckin(h, before, reward.finished), xpBarData(before, liveState, earned));
             }
         } finally {
             this._pressingMap.set(h.file.path, false);
@@ -3018,11 +3052,12 @@ class HabitRadarPlugin extends Plugin {
         }
     }
 
-    _notifyCheckin(title, description, undo = null) {
+    _notifyCheckin(title, description, undo = null, xpBar = null) {
         if (this.achievements) {
-            this.achievements.notify(title, description, undo);
+            this.achievements.notify(title, description, undo, xpBar);
             return;
         }
+        if (xpBar) description = `+${xpBar.earned.toFixed(1)} XP · ${description}`;
         if (undo) this._showNudge([title, description], [{ text: 'Undo', run: undo }], 6000);
         else new Notice(`${title}\n${description}`, 5000);
     }
@@ -3196,9 +3231,8 @@ class HabitRadarPlugin extends Plugin {
             const label = slot.name ? `${h.label} · ${slot.name}` : h.label;
             const progress = finished ? '✓' : `${liveState.slotsDoneToday.length}/${h.timesPerDay}`;
             const milestone = reward.achievement ? ` · 🏅 ${reward.achievement}-day streak` : '';
-            const levelUp = reward.leveledUp ? ` · Level up: Lv${liveState.monthlyLevel}` : '';
-            this._notifyCheckin(`${h.icon} ${label}`, `+${earned.toFixed(1)} XP (${formatXPBreakdown(reward)}) · ${progress}${milestone}${levelUp}`,
-                () => this._undoCheckin(h, before, finished));
+            this._notifyCheckin(`${h.icon} ${label}`, `${formatXPBreakdown(reward)} · ${progress}${milestone}`,
+                () => this._undoCheckin(h, before, finished), xpBarData(before, liveState, earned));
             return true;
         } finally {
             this._widgetGuard.delete(h.file.path);
@@ -4844,7 +4878,7 @@ class Achievements {
     enqueue(a){ this.queue.push(a); if(!this.busy) this.next(); }
     next(){ const a=this.queue.shift(); if(!a){this.busy=false;return;} this.busy=true; this.toast(a); setTimeout(()=>this.next(),900); }
 
-    notify(title, description, undo = null) {
+    notify(title, description, undo = null, xpBar = null) {
         const el = document.createElement('div');
         el.className = 'hra-toast hra-toast-checkin in';
         el.setAttribute('role', 'status');
@@ -4863,6 +4897,10 @@ class Achievements {
                 line.textContent = content;
                 text.appendChild(line);
             });
+        if (xpBar) {
+            el.classList.add('has-xp-bar');
+            text.appendChild(this._xpBar(xpBar));
+        }
         el.append(icon, text);
         const dismiss = () => {
             if (!el.isConnected || el.classList.contains('out')) return;
@@ -4884,7 +4922,52 @@ class Achievements {
             el.appendChild(button);
         }
         this.wrap.appendChild(el);
-        window.setTimeout(dismiss, undo ? 6000 : 4200);
+        window.setTimeout(dismiss, undo || xpBar ? 6000 : 4200);
+    }
+
+    // Level badge, progress bar with previous XP in white and the new XP in green,
+    // "+X XP" over the green part and a running total underneath.
+    _xpBar({ level, needed, from, to, earned, leveledUp }) {
+        const pct = value => `${Math.max(0, Math.min(100, value / needed * 100)).toFixed(1)}%`;
+        const wrap = document.createElement('div');
+        wrap.className = 'hra-xp';
+        const badge = (cls, text) => {
+            const el = document.createElement('span');
+            el.className = `hra-xp-level ${cls}`;
+            el.textContent = text;
+            return el;
+        };
+        const track = document.createElement('div');
+        track.className = 'hra-xp-track';
+        const base = document.createElement('div');
+        base.className = 'hra-xp-base';
+        base.style.width = pct(from);
+        const gain = document.createElement('div');
+        gain.className = 'hra-xp-gain';
+        gain.style.left = pct(from);
+        gain.style.width = '0%';
+        const label = document.createElement('span');
+        label.className = 'hra-xp-earned';
+        label.textContent = `+${earned.toFixed(1)} XP${leveledUp ? ' · Level up!' : ''}`;
+        label.style.left = `${Math.max(18, Math.min(82, (from + (to - from) / 2) / needed * 100)).toFixed(1)}%`;
+        track.append(base, gain, label);
+        const total = document.createElement('span');
+        total.className = 'hra-xp-total';
+        total.textContent = `${from.toFixed(1)}/${needed}`;
+        wrap.append(badge('is-current', String(level)), track, badge('is-next', String(level + 1)), total);
+
+        // Grow the green segment and count the total up once the toast has landed.
+        window.setTimeout(() => {
+            gain.style.width = pct(to - from);
+            const start = performance.now();
+            const step = now => {
+                const t = Math.min(1, (now - start) / 700);
+                total.textContent = `${(from + (to - from) * t).toFixed(1)}/${needed}`;
+                if (t < 1 && wrap.isConnected) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        }, 650);
+        return wrap;
     }
 
     toast(a){

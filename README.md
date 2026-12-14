@@ -21,8 +21,8 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
-- The dashboard lists every habit with all of today's sub-habits underneath, each with its own check-in button (with its time, if it has one). The pill on the habit row checks in the next sub-habit. Finished habits shrink to their header row and move to a **Done** group below all incomplete habits.
-- Every check-in notification has an **Undo** button for a few seconds.
+- The dashboard lists every habit with all of today's sub-habits underneath, each with its own check-in button (with its time, if it has one). The pill on the habit row checks in the next sub-habit. Finished habits shrink to their header row and move to a **Done** group below all incomplete habits. A habit whose sub-habits are all untimed (`any` or `chain`) and that chains after a sub-habit in another unfinished habit is shown, indented, directly below that habit.
+- Every check-in notification has an **Undo** button for a few seconds and an XP bar showing the habit's monthly level, the XP it already had, and the XP just gained.
 - Term break mode: a separate set of sub-habits for school or university breaks, switched on manually or by scheduled dates, with a tinted background so it's obvious which set is active.
 - Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.
@@ -135,7 +135,7 @@ XP water bonuses scale with the logged amount relative to **Water scale**, and a
 
 ## Revision score tracking
 
-Turn on **Enable revision score bonus** in the **Revision** settings section to show a revision tracker on the dashboard. Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
+Turn on **Enable revision score bonus** in the **Revision** settings section to show a revision tracker on the dashboard, laid out like the water tracker (marks scored/completed, multiplier, progress bar and a **+marks** button). Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
 
 When a score is incomplete, the score form also collects one or more error-log entries without closing: choose a subject from the folder list (or select **Other…** to type one), choose or type a topic, select a mistake type (knowledge, wrong term, method error, misread, or timing), and record the correction. Topics are suggested from Markdown notes in `subjects/{subjectName}/notes`; changing the log-path template refreshes the subject and topic suggestions. **Revision error log path** defaults to `subjects/{subjectName}/error log.md`, so each entry is written to that subject's own log. The plugin checks the target logs and table format before changing the score, appends rows against the latest file contents, and saves the score last. If a log update partially succeeds, retrying skips rows already present.
 

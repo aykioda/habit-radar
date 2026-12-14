@@ -289,44 +289,6 @@ body {
   cursor: pointer;
 }
 
-.hr-revision-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 8px;
-}
-
-.hr-revision-card > .hr-water-icon {
-  grid-column: 1;
-  grid-row: 1 / 4;
-}
-
-.hr-revision-card > .hr-widget-heading,
-.hr-revision-card > .hr-revision-progress-row {
-  grid-column: 2;
-}
-
-.hr-revision-progress-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.hr-revision-content {
-  flex: 1 1 auto;
-  min-width: 36px;
-}
-
-.hr-revision-add {
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  font-size: 16px;
-  line-height: 1;
-  white-space: nowrap;
-}
-
 .hr-revision-score-modal {
   width: min(680px, calc(100vw - 32px));
 }
@@ -1283,3 +1245,74 @@ body {
   height: 24px !important;
 }
 .habit-inline-done .habit-compact-label { font-weight: 500; }
+
+/* Anytime habit chained after the card above it */
+.habit-inline-entry.habit-chained {
+  position: relative;
+  margin-left: 18px;
+}
+.habit-inline-entry.habit-chained::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: -6px;
+  width: 8px;
+  height: 26px;
+  border-left: 2px solid var(--hr-border);
+  border-bottom: 2px solid var(--hr-border);
+  border-bottom-left-radius: 6px;
+}
+
+/* ── XP bar in the check-in popup ── */
+.hra-toast.has-xp-bar { border-radius: 22px; }
+.hra-xp {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+  margin-top: 20px;
+}
+.hra-xp-level {
+  color: #f2c94c;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hra-xp-level::before { content: '★ '; }
+.hra-xp-level.is-next { opacity: .75; }
+.hra-xp-track {
+  position: relative;
+  height: 10px;
+  border: 1px solid rgba(255, 255, 255, .3);
+  border-radius: 2px;
+  background: rgba(110, 110, 120, .45);
+}
+.hra-xp-base,
+.hra-xp-gain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.hra-xp-base { left: 0; background: #f4f4f4; }
+.hra-xp-gain {
+  background: #3fbf4a;
+  box-shadow: 0 0 6px rgba(63, 191, 74, .6);
+  transition: width .7s cubic-bezier(.2, .8, .25, 1);
+}
+.hra-xp-earned {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  transform: translateX(-50%);
+  color: #5fd35f;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hra-xp-total {
+  grid-column: 2;
+  justify-self: end;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
