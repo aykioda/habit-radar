@@ -21,8 +21,8 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
 - Water tracking stored in the frontmatter of the day's note.
 - Daily water and non-negotiable progress cards, plus sub-habit markers and weekly streak indicators.
-- The dashboard lists every habit with all of today's sub-habits underneath, each with its own check-in button (with its time, if it has one). The pill on the habit row checks in the next sub-habit. Finished habits shrink to their header row and move to a **Done** group below all incomplete habits.
-- Every check-in notification has an **Undo** button for a few seconds.
+- The dashboard lists every habit with all of today's sub-habits underneath, each with its own check-in button (with its time, if it has one). The pill on the habit row checks in the next sub-habit. Finished habits shrink to their header row and move to a **Done** group below all incomplete habits. A habit whose sub-habits are all untimed (`any` or `chain`) and that chains after a sub-habit in another unfinished habit is shown, indented, directly below that habit.
+- Every check-in notification has an **Undo** button for a few seconds and an XP bar showing the habit's monthly level, the XP it already had, and the XP just gained.
 - Term break mode: a separate set of sub-habits for school or university breaks, switched on manually or by scheduled dates, with a tinted background so it's obvious which set is active.
 - Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.
@@ -76,19 +76,19 @@ Times after `@` are optional; without one, the sub-habit is available any time. 
 subHabits:
   - name: Read
     time: 07:30
-    days: [1, 2, 3, 4, 5]
+    days: weekdays
   - name: Long walk
     time: chain
-    days: [0, 6]
+    days: weekends
 ```
 
 Add `mode: term` or `mode: break` to make a sub-habit term-only or break-only; without `mode` it's active in both (see [Term break mode](#term-break-mode)).
 
-`days` can be any list of weekday numbers from `0` (Sunday) through `6` (Saturday); legacy `weekdays` and `weekends` values remain supported and are migrated when saved. Omit `days` for every day. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
+`days` can be day names such as `Mon, Wed, Fri`, or `weekdays` or `weekends`. Lists of weekday numbers from `0` (Sunday) through `6` (Saturday) are also accepted and are converted to names when the note is loaded. Omit `days` for every day, and omit `time` for any time. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
 
 When a habit note is loaded, older parallel-array sub-habit fields are automatically consolidated into the structured `subHabits` format above. Existing sub-habit IDs, completion progress, actions, and chain prerequisites are preserved.
 
-Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, and expired daily slot markers are omitted. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
+Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, expired daily slot markers, and daily XP older than yesterday are omitted. Monthly history is stored as one line per month, such as `2026-11 Lv4 8.3xp`. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
 
 ## Commands
 
@@ -135,13 +135,13 @@ XP water bonuses scale with the logged amount relative to **Water scale**, and a
 
 ## Revision score tracking
 
-Turn on **Enable revision score bonus** in the **Revision** settings section to show a revision tracker on the dashboard. Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
+Turn on **Enable revision score bonus** in the **Revision** settings section to show a revision tracker on the dashboard, laid out like the water tracker (marks scored/completed, multiplier, progress bar and a **+marks** button). Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
 
 When a score is incomplete, the score form also collects one or more error-log entries without closing: choose a subject from the folder list (or select **Other…** to type one), choose or type a topic, select a mistake type (knowledge, wrong term, method error, misread, or timing), and record the correction. Topics are suggested from Markdown notes in `subjects/{subjectName}/notes`; changing the log-path template refreshes the subject and topic suggestions. **Revision error log path** defaults to `subjects/{subjectName}/error log.md`, so each entry is written to that subject's own log. The plugin checks the target logs and table format before changing the score, appends rows against the latest file contents, and saves the score last. If a log update partially succeeds, retrying skips rows already present.
 
 ## Achievement progress
 
-Achievement unlocks and evidence are stored in Habit Radar's plugin data so Obsidian Sync can carry them across devices. Exact verified check-in counts and water-bonus dates begin tracking after this version is installed. Existing lifetime `totalChecks` values may have been inferred from completed days, so they are not used as exact check-in counts; a historical completed habit can still prove the First Light achievement without guessing its number of check-ins. Per-sub-habit history before tracking began cannot be reconstructed.
+Achievement unlocks and evidence are stored in Habit Radar's plugin data so Obsidian Sync can carry them across devices. Exact verified check-in counts and water-bonus dates begin tracking after this version is installed. The old `totalChecks` property, which could be inferred from completed days, is no longer stored; a historical completed habit can still prove the First Light achievement without guessing its number of check-ins. Per-sub-habit history before tracking began cannot be reconstructed.
 
 Habit reflection notes count when their frontmatter explicitly identifies them and links to a habit:
 
