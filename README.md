@@ -76,19 +76,19 @@ Times after `@` are optional; without one, the sub-habit is available any time. 
 subHabits:
   - name: Read
     time: 07:30
-    days: [1, 2, 3, 4, 5]
+    days: weekdays
   - name: Long walk
     time: chain
-    days: [0, 6]
+    days: weekends
 ```
 
 Add `mode: term` or `mode: break` to make a sub-habit term-only or break-only; without `mode` it's active in both (see [Term break mode](#term-break-mode)).
 
-`days` can be any list of weekday numbers from `0` (Sunday) through `6` (Saturday); legacy `weekdays` and `weekends` values remain supported and are migrated when saved. Omit `days` for every day. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
+`days` can be day names such as `Mon, Wed, Fri`, or `weekdays` or `weekends`. Lists of weekday numbers from `0` (Sunday) through `6` (Saturday) are also accepted and are converted to names when the note is loaded. Omit `days` for every day, and omit `time` for any time. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
 
 When a habit note is loaded, older parallel-array sub-habit fields are automatically consolidated into the structured `subHabits` format above. Existing sub-habit IDs, completion progress, actions, and chain prerequisites are preserved.
 
-Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, and expired daily slot markers are omitted. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
+Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, expired daily slot markers, and daily XP older than yesterday are omitted. Monthly history is stored as one line per month, such as `2026-11 Lv4 8.3xp`. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
 
 ## Commands
 
@@ -141,7 +141,7 @@ When a score is incomplete, the score form also collects one or more error-log e
 
 ## Achievement progress
 
-Achievement unlocks and evidence are stored in Habit Radar's plugin data so Obsidian Sync can carry them across devices. Exact verified check-in counts and water-bonus dates begin tracking after this version is installed. Existing lifetime `totalChecks` values may have been inferred from completed days, so they are not used as exact check-in counts; a historical completed habit can still prove the First Light achievement without guessing its number of check-ins. Per-sub-habit history before tracking began cannot be reconstructed.
+Achievement unlocks and evidence are stored in Habit Radar's plugin data so Obsidian Sync can carry them across devices. Exact verified check-in counts and water-bonus dates begin tracking after this version is installed. The old `totalChecks` property, which could be inferred from completed days, is no longer stored; a historical completed habit can still prove the First Light achievement without guessing its number of check-ins. Per-sub-habit history before tracking began cannot be reconstructed.
 
 Habit reflection notes count when their frontmatter explicitly identifies them and links to a habit:
 

@@ -3,13 +3,23 @@
 ═══════════════════════════════════════════════════════════════ */
 
 body {
-  --hr-accent:        #f7821c;
-  --hr-accent-2:      #ffb347;
-  --hr-accent-hover:  #e06a10;
-  --hr-accent-rgb:    247, 130, 28;
-  --hr-danger:        #e05050;
-  --hr-warn:          #f0a050;
-  --hr-on-accent:     #1a1b21;
+  /* Colours follow the Obsidian theme and accent. */
+  --hr-accent:        var(--interactive-accent, #f7821c);
+  --hr-accent-hover:  var(--interactive-accent-hover, #e06a10);
+  --hr-accent-soft:   color-mix(in srgb, var(--hr-accent) 16%, transparent);
+  --hr-danger:        var(--text-error, #e05050);
+  --hr-warn:          var(--text-warning, #f0a050);
+  --hr-on-accent:     var(--text-on-accent, #1a1b21);
+
+  /* One scale for text, corners and spacing. */
+  --hr-fs-s:          11px;
+  --hr-fs-m:          12px;
+  --hr-fs-l:          14px;
+  --hr-radius-card:   10px;
+  --hr-radius-control: 6px;
+  --hr-gap:           8px;
+  --hr-card-padding:  10px;
+  --hr-card-bg:       color-mix(in srgb, var(--hr-surface) 20%, transparent);
 
   --hr-surface:       color-mix(in srgb, var(--background-primary, #1e1f26) 90%, #000);
   --hr-surface-2:     color-mix(in srgb, var(--background-primary, #272830) 82%, #000);
@@ -76,7 +86,7 @@ body {
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--hr-border);
-  border-radius: 10px;
+  border-radius: var(--hr-radius-card);
   background: var(--hr-surface);
 }
 
@@ -89,13 +99,13 @@ body {
 .hr-stat-label,
 .hr-stat-detail {
   color: var(--hr-text-muted);
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
 }
 
 .hr-stat-card strong {
   overflow: hidden;
   color: var(--hr-text);
-  font-size: 14px;
+  font-size: var(--hr-fs-l);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -103,7 +113,7 @@ body {
 .hr-stats-heading {
   margin: 16px 0 7px;
   color: var(--hr-text);
-  font-size: 13px;
+  font-size: var(--hr-fs-l);
 }
 
 .hr-level-history,
@@ -123,7 +133,7 @@ body {
 .hr-level-month,
 .hr-level-value {
   color: var(--hr-text-muted);
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
 }
 
 .hr-level-value {
@@ -142,7 +152,7 @@ body {
 .hr-breakdown-track > div {
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--hr-accent), var(--hr-accent-2));
+  background: var(--hr-accent);
 }
 
 .hr-breakdown-row {
@@ -160,7 +170,7 @@ body {
 .hr-breakdown-details strong {
   overflow: hidden;
   color: var(--hr-text);
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -169,7 +179,7 @@ body {
 .hr-stats-empty {
   margin: 0;
   color: var(--hr-text-muted);
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
 }
 
 .hr-nn-summary {
@@ -223,12 +233,12 @@ body {
   justify-content: space-between;
   gap: 8px;
   color: var(--hr-text);
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
 }
 
 .hr-widget-heading > span {
   color: var(--hr-text-muted);
-  font-size: 11px;
+  font-size: var(--hr-fs-s);
 }
 
 .hr-widget-progress {
@@ -256,7 +266,7 @@ body {
 .hr-water-icon {
   display: block;
   flex: 0 0 auto;
-  font-size: 14px;
+  font-size: var(--hr-fs-l);
 }
 
 .hr-water-content {
@@ -274,17 +284,17 @@ body {
 
 .hr-water-multiplier {
   color: var(--hr-text-muted);
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
 }
 
 .hr-water-add {
   flex: 0 0 auto;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--hr-radius-control);
   padding: 4px 7px;
   background: var(--hr-track);
   color: var(--hr-text);
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
   font-weight: 700;
   cursor: pointer;
 }
@@ -304,7 +314,7 @@ body {
   display: grid;
   gap: 5px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
 }
 
 .hr-revision-error-section > label {
@@ -312,7 +322,7 @@ body {
   gap: 5px;
   margin-bottom: 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
 }
 
 .hr-revision-score-fields input,
@@ -323,7 +333,7 @@ body {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border-radius: var(--hr-radius-control);
   padding: 8px;
   background: var(--background-primary);
   color: var(--text-normal);
@@ -349,7 +359,7 @@ body {
   margin: 10px 0;
   padding: 10px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
+  border-radius: var(--hr-radius-control);
 }
 
 .hr-revision-error-row textarea {
@@ -373,12 +383,12 @@ body {
   min-height: 1.4em;
   margin-top: 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
 }
 
 /* ── Section labels ─────────────────────────────────────────── */
 .habit-section-label {
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
   font-weight: 700;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -394,7 +404,7 @@ body {
   gap: 8px;
   min-height: 68px;
   padding: 8px 10px;
-  border-radius: 11px;
+  border-radius: var(--hr-radius-card);
   background: color-mix(in srgb, var(--hr-surface) 20%, transparent);
   border: 1px solid var(--hr-border);
   transition: background .15s, opacity .2s;
@@ -436,14 +446,14 @@ body {
 
 .habit-compact-label {
   flex: 1;
-  font-size: 13px;
+  font-size: var(--hr-fs-l);
   font-weight: 600;
   color: var(--hr-text);
   cursor: pointer;
 }
 
 .habit-card-title .habit-compact-label {
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -456,7 +466,7 @@ body {
   padding: 2px 6px;
   background: color-mix(in srgb, var(--hr-warn) 16%, transparent);
   color: var(--hr-warn);
-  font-size: 8px;
+  font-size: var(--hr-fs-s);
   font-weight: 800;
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -486,7 +496,7 @@ body {
 
 /* ── Countdown + slot labels ────────────────────────────────── */
 .habit-countdown {
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
   color: var(--hr-text-muted);
   font-weight: 500;
   white-space: nowrap;
@@ -495,7 +505,7 @@ body {
 /* ── Expanded card ──────────────────────────────────────────── */
 .habit-card {
   background: color-mix(in srgb, var(--hr-surface) 20%, transparent);
-  border-radius: 16px;
+  border-radius: var(--hr-radius-card);
   margin-bottom: 10px;
   overflow: hidden;
   border: 1px solid var(--hr-border);
@@ -505,7 +515,7 @@ body {
 
 .habit-dashboard-view .habit-card {
   container-type: inline-size;
-  border-radius: 13px;
+  border-radius: var(--hr-radius-card);
   box-shadow: 0 10px 28px rgba(0, 0, 0, .28);
 }
 
@@ -525,7 +535,7 @@ body {
 .hr-daily-completion-title {
   margin: 0 0 10px;
   color: var(--hr-text);
-  font-size: 14px;
+  font-size: var(--hr-fs-l);
 }
 
 .hr-daily-completion-cards {
@@ -542,7 +552,7 @@ body {
   gap: 4px;
   padding: 10px 5px;
   border: 1px solid var(--hr-border);
-  border-radius: 12px;
+  border-radius: var(--hr-radius-card);
   background: transparent;
   text-align: center;
 }
@@ -565,19 +575,19 @@ body {
   display: grid;
   place-items: center;
   color: var(--hr-text);
-  font-size: 13px;
+  font-size: var(--hr-fs-l);
   font-weight: 700;
 }
 
 .hr-daily-completion-card > strong {
   color: var(--hr-text);
-  font-size: 11px;
+  font-size: var(--hr-fs-s);
 }
 
 .hr-daily-completion-count,
 .hr-daily-completion-difference {
   color: var(--hr-text-muted);
-  font-size: 9px;
+  font-size: var(--hr-fs-s);
 }
 
 .habit-ring-wrap {
@@ -636,7 +646,7 @@ body {
   box-sizing: border-box;
   padding: 5px 7px;
   border: 1px solid var(--hr-border);
-  border-radius: 8px;
+  border-radius: var(--hr-radius-control);
   background: var(--hr-surface-2);
 }
 .habit-subtask-row .subchip-name {
@@ -649,7 +659,7 @@ body {
 .habit-subchip.subchip-done { opacity: .55; }
 .habit-subchip.subchip-locked { opacity: .45; }
 .subchip-name {
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
   font-weight: 600;
   color: var(--hr-text-muted);
   white-space: nowrap;
@@ -659,9 +669,9 @@ body {
 }
 .subchip-done .subchip-name { text-decoration: line-through; color: var(--hr-text-faint); }
 .subchip-action { cursor: pointer; text-decoration: underline dotted var(--hr-text-faint); }
-.subchip-action-icon { margin-left: 4px; font-size: 11px; opacity: .8; }
-.subchip-check { font-size: 13px; font-weight: 700; color: var(--hr-accent); }
-.subchip-lock { font-size: 12px; opacity: .8; }
+.subchip-action-icon { margin-left: 4px; font-size: var(--hr-fs-s); opacity: .8; }
+.subchip-check { font-size: var(--hr-fs-l); font-weight: 700; color: var(--hr-accent); }
+.subchip-lock { font-size: var(--hr-fs-m); opacity: .8; }
 .subchip-btn {
   display: grid;
   width: 20px;
@@ -670,9 +680,9 @@ body {
   place-items: center;
   background: var(--hr-accent);
   border: none;
-  border-radius: 5px;
-  color: #000;
-  font-size: 11px;
+  border-radius: var(--hr-radius-control);
+  color: var(--hr-on-accent);
+  font-size: var(--hr-fs-s);
   font-weight: 700;
   padding: 0;
   cursor: pointer;
@@ -697,7 +707,7 @@ body {
 }
 
 .habit-checkin-pill.hcp-done {
-  border-color: rgba(var(--hr-accent-rgb), .16);
+  border-color: var(--hr-accent-soft);
   cursor: default;
 }
 
@@ -711,7 +721,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
   font-weight: 700;
   color: var(--hr-text);
   background: var(--hr-track);
@@ -726,12 +736,12 @@ body {
 
 .hcp-segment.hcp-filled {
   background: var(--hr-accent);
-  color: #000;
+  color: var(--hr-on-accent);
 }
 
 .hcp-segment.hcp-done-seg {
-  background: rgba(var(--hr-accent-rgb), .16);
-  color: #000;
+  background: var(--hr-accent-soft);
+  color: var(--hr-accent);
   cursor: default;
 }
 
@@ -755,7 +765,7 @@ body {
 }
 
 .habit-pill-sm .hcp-segment {
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
   min-width: 28px;
   padding: 0 7px;
 }
@@ -769,7 +779,7 @@ body {
 }
 
 .habit-xp-toast-inline {
-  font-size: 11px;
+  font-size: var(--hr-fs-s);
   font-weight: 700;
   white-space: nowrap;
   pointer-events: none;
@@ -785,10 +795,10 @@ body {
 .habit-cooldown-banner {
   margin: 0 0 9px;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--hr-radius-card);
   background: var(--hr-cooldown-bg);
   border: 1px solid var(--hr-cooldown-border);
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
   color: var(--hr-text-muted);
   text-align: left;
 }
@@ -797,10 +807,10 @@ body {
   margin: 0 0 9px;
   padding: 8px 12px;
   border: 1px solid var(--hr-accent);
-  border-radius: 10px;
+  border-radius: var(--hr-radius-card);
   background: color-mix(in srgb, var(--hr-accent) 12%, var(--background-primary));
   color: var(--hr-accent);
-  font-size: 12px;
+  font-size: var(--hr-fs-m);
   font-weight: 700;
 }
 
@@ -839,7 +849,7 @@ body {
   position: relative;
   padding: 5px 7px 5px 23px;
   border: 1px solid var(--hr-border);
-  border-radius: 8px;
+  border-radius: var(--hr-radius-control);
   background: var(--hr-surface);
 }
 .habit-subedit-row.dragging  { opacity: .5; }
@@ -873,9 +883,9 @@ body {
   gap: 3px;
   padding: 2px 5px;
   border: 1px solid var(--hr-border);
-  border-radius: 6px;
+  border-radius: var(--hr-radius-control);
   color: var(--hr-text-muted);
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
   cursor: pointer;
 }
 .habit-subedit-day input { margin: 0; }
@@ -885,7 +895,7 @@ body {
   gap: 8px;
   margin-top: 4px;
   color: var(--hr-text-muted);
-  font-size: 11px;
+  font-size: var(--hr-fs-s);
 }
 .habit-subedit-chain select { flex: 1; min-width: 0; }
 .habit-subedit-action {
@@ -898,7 +908,7 @@ body {
 .habit-subedit-invalid { border-color: var(--hr-danger) !important; }
 .habit-subedit-err {
   color: var(--hr-danger);
-  font-size: 11px;
+  font-size: var(--hr-fs-s);
   margin-top: 4px;
 }
 .habit-subedit-err:empty { display: none; }
@@ -913,7 +923,7 @@ body {
 .habit-subedit-extra {
   margin-top: 3px;
   color: var(--hr-text-muted);
-  font-size: 10px;
+  font-size: var(--hr-fs-s);
 }
 .habit-subedit-extra > summary {
   cursor: pointer;
@@ -929,7 +939,7 @@ body {
   border-top: 1px solid var(--hr-border);
   background: var(--background-primary);
   color: var(--hr-text-muted);
-  font-size: 11px;
+  font-size: var(--hr-fs-s);
   text-align: right;
 }
 
@@ -941,7 +951,7 @@ body {
 }
 .habit-subedit-section {
   border: 1px solid var(--hr-border);
-  border-radius: 10px;
+  border-radius: var(--hr-radius-card);
   background: var(--hr-surface);
   padding: 0 12px;
 }
@@ -949,7 +959,7 @@ body {
   cursor: pointer;
   padding: 10px 4px;
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--hr-fs-l);
   color: var(--hr-text);
   list-style: none;
 }
@@ -979,7 +989,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--hr-fs-l);
   cursor: pointer;
 }
 
@@ -1058,7 +1068,7 @@ body {
     min-width: 34px;
     min-height: 34px;
     border: 1px solid var(--hr-border);
-    border-radius: 8px;
+    border-radius: var(--hr-radius-control);
   }
 
   .habit-subedit-action {
@@ -1093,11 +1103,11 @@ body {
   .hr-daily-completion-cards { gap: 5px; }
   .hr-daily-completion-card { padding: 8px 2px; }
   .hr-daily-completion-count,
-  .hr-daily-completion-difference { font-size: 8px; }
+  .hr-daily-completion-difference { font-size: var(--hr-fs-s); }
   .habit-subedit-day {
     min-height: 32px;
     padding-inline: 7px;
-    font-size: 12px;
+    font-size: var(--hr-fs-m);
   }
 
   .habit-dashboard-scroll {
@@ -1117,7 +1127,7 @@ body {
 
   .hr-water-add {
     padding: 6px 8px;
-    font-size: 10px;
+    font-size: var(--hr-fs-s);
   }
 }
 
@@ -1155,7 +1165,7 @@ body {
   gap: 6px;
   margin-bottom: 6px;
   padding: 8px 10px;
-  border-radius: 11px;
+  border-radius: var(--hr-radius-card);
   border: 1px solid var(--hr-border);
   background: color-mix(in srgb, var(--hr-surface) 20%, transparent);
 }
@@ -1169,14 +1179,14 @@ body {
 .habit-inline-entry.habit-inline-done { opacity: .55; }
 .habit-inline-entry.habit-overdue { box-shadow: inset 2px 0 0 var(--hr-warn); }
 .habit-inline-entry.habit-overdue > .habit-compact-row { box-shadow: none; }
-.subchip-time { font-size: 11px; color: var(--hr-text-faint); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.subchip-time { font-size: var(--hr-fs-s); color: var(--hr-text-faint); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 @media (max-width: 400px) {
   .habit-inline-entry > .habit-subchips { padding-left: 0; }
 }
 
 /* Touch screens: finger-sized check-in targets */
 @media (pointer: coarse) {
-  .habit-inline-entry .subchip-btn { width: 34px; height: 34px; flex-basis: 34px; font-size: 15px; border-radius: 8px; }
+  .habit-inline-entry .subchip-btn { width: 34px; height: 34px; flex-basis: 34px; font-size: 15px; border-radius: var(--hr-radius-control); }
   .habit-inline-entry .habit-subchip { min-height: 44px; }
   .habit-nudge-button, .hra-undo { min-height: 36px; padding: 6px 14px; }
   .habit-checkin-pill.hcp-clickable { touch-action: manipulation; }
@@ -1223,8 +1233,8 @@ body {
 .habit-term-break-banner {
   margin-bottom: 8px;
   padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: var(--hr-radius-control);
+  font-size: var(--hr-fs-m);
   font-weight: 600;
   background: color-mix(in srgb, var(--hr-break-bg, #2a9d8f) 30%, transparent);
   border: 1px solid color-mix(in srgb, var(--hr-break-bg, #2a9d8f) 55%, transparent);
@@ -1245,6 +1255,123 @@ body {
   height: 24px !important;
 }
 .habit-inline-done .habit-compact-label { font-weight: 500; }
+
+/* ═══════════════════════════════════════════════════════════════
+   SHARED COMPONENTS
+   One card, one tracker layout, one button and one heading style.
+═══════════════════════════════════════════════════════════════ */
+
+/* Cards */
+.hr-nn-summary,
+.hr-water-card,
+.hr-stat-card,
+.hr-breakdown-row,
+.hr-level-history,
+.hr-daily-completion-card,
+.habit-inline-entry,
+.habit-subedit-section,
+.hr-revision-error-row,
+.habit-progress-scroll > .setting-item {
+  border: 1px solid var(--hr-border);
+  border-radius: var(--hr-radius-card);
+  background: var(--hr-card-bg);
+  box-sizing: border-box;
+}
+.hr-nn-summary,
+.hr-water-card,
+.hr-stat-card,
+.hr-breakdown-row,
+.hr-level-history,
+.habit-progress-scroll > .setting-item { padding: var(--hr-card-padding); }
+.hr-nn-summary,
+.hr-water-card,
+.habit-inline-entry,
+.habit-progress-scroll > .setting-item { margin: 0 0 var(--hr-gap); }
+.hr-habit-breakdown { gap: var(--hr-gap); }
+.hr-settings-section { border-radius: var(--hr-radius-card); }
+
+/* Trackers: icon, heading and value on top, progress underneath */
+.hr-nn-summary,
+.hr-water-card {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px var(--hr-gap);
+}
+.hr-nn-icon,
+.hr-water-icon { grid-column: 1; grid-row: 1 / 3; font-size: 16px; text-align: center; }
+.hr-water-card > .hr-widget-heading { grid-column: 2 / -1; grid-row: 1; }
+.hr-water-card > .hr-water-content { grid-column: 2; grid-row: 2; }
+.hr-water-card > .hr-water-add { grid-column: 3; grid-row: 2; }
+.hr-nn-count { grid-column: 2; grid-row: 1; color: var(--hr-text); font-size: var(--hr-fs-m); font-weight: 600; }
+.hr-nn-risk { grid-column: 3; grid-row: 1; font-size: var(--hr-fs-s); }
+.hr-nn-boxes { grid-column: 2 / -1; grid-row: 2; gap: 4px; }
+.hr-nn-box { height: 8px; }
+.hr-widget-progress,
+.hr-level-track,
+.hr-breakdown-track { height: 6px; }
+
+/* Buttons */
+.hr-water-add,
+.habit-nudge-button,
+.hra-undo {
+  min-height: 24px;
+  height: auto;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--hr-radius-control);
+  background: var(--hr-accent-soft);
+  box-shadow: none;
+  color: var(--hr-text);
+  font-size: var(--hr-fs-s);
+  font-weight: 600;
+  cursor: pointer;
+}
+.habit-nudge-button:first-child { background: var(--hr-accent); color: var(--hr-on-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .hr-water-add:hover,
+  .habit-nudge-button:hover,
+  .hra-undo:hover { background: var(--hr-accent-hover); color: var(--hr-on-accent); }
+}
+@media (pointer: coarse) {
+  .hr-water-add,
+  .habit-nudge-button,
+  .hra-undo { min-height: 36px; padding-inline: 14px; }
+}
+
+/* Headings */
+.habit-progress-scroll > h2,
+.habit-progress-scroll > h3,
+.hr-daily-completion-title {
+  margin: 16px 0 var(--hr-gap);
+  color: var(--hr-text);
+  font-weight: 600;
+}
+.habit-progress-scroll > h2 { font-size: 18px; }
+.habit-progress-scroll > h3,
+.hr-daily-completion-title { font-size: var(--hr-fs-l); }
+.habit-progress-scroll > .setting-item .setting-item-name { font-size: var(--hr-fs-m); font-weight: 600; }
+.habit-progress-scroll > .setting-item .setting-item-description { font-size: var(--hr-fs-s); }
+
+/* Banners differ only in colour */
+.habit-cooldown-banner,
+.habit-flex-mode-banner,
+.habit-term-break-banner {
+  margin: 0 0 var(--hr-gap);
+  padding: 8px var(--hr-card-padding);
+  border-radius: var(--hr-radius-card);
+  color: var(--hr-text);
+  font-size: var(--hr-fs-m);
+  font-weight: 600;
+}
+
+/* Check-in and achievement toasts (base styles live in main.js) */
+body .hra-toast { border-radius: var(--hr-radius-card); padding: var(--hr-card-padding); }
+body .hra-ico { border-radius: var(--hr-radius-control); }
+body .hra-toast-checkin .hra-ico { background: var(--hr-accent); box-shadow: none; color: var(--hr-on-accent); }
+body .hra-toast-checkin .hra-kicker { color: var(--hr-accent); }
+body .hra-name { font-size: var(--hr-fs-l); }
+body .hra-desc { font-size: var(--hr-fs-m); }
 
 /* Anytime habit chained after the card above it */
 .habit-inline-entry.habit-chained {
