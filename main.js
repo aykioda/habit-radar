@@ -1857,167 +1857,109 @@ class RevisionScoreModal extends Modal {
         this.plugin = plugin;
         this.errorRows = [];
     }
+    get logTemplate() {
+        return String(this.plugin.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
+    }
     onOpen() {
         this.modalEl.addClass('hr-revision-score-modal');
-        this.contentEl.createEl('h2', { text: 'Add revision score' });
-        this.contentEl.createEl('p', {
-            text: 'Enter the marks scored and the total marks for this revision session.',
-            cls: 'setting-item-description',
-        });
+        const el = this.contentEl;
+        el.createEl('h3', { cls: 'hr-rev-title', text: '📝 Revision score' });
 
-        const scores = this.contentEl.createEl('div', { cls: 'hr-revision-score-fields' });
-        const scoredField = scores.createEl('label', { text: 'Marks scored' });
-        this.scoredInput = scoredField.createEl('input', { attr: { type: 'number', min: '0', step: '1', placeholder: 'e.g. 8' } });
-        this.scoredInput.setAttribute('aria-label', 'Marks scored');
-        const completedField = scores.createEl('label', { text: 'Total marks' });
-        this.completedInput = completedField.createEl('input', { attr: { type: 'number', min: '1', step: '1', placeholder: 'e.g. 10' } });
-        this.completedInput.setAttribute('aria-label', 'Marks completed');
+        const score = el.createDiv('hr-rev-card hr-rev-score');
+        const number = (placeholder, label, min) => {
+            const input = score.createEl('input', { cls: 'hr-rev-mark', attr: { type: 'number', inputmode: 'numeric', min, step: '1', placeholder, 'aria-label': label } });
+            input.addEventListener('input', () => this._updateErrorVisibility());
+            return input;
+        };
+        this.scoredInput = number('8', 'Marks scored', '0');
+        score.createSpan({ cls: 'hr-rev-sep', text: '/' });
+        this.completedInput = number('10', 'Total marks', '1');
+        score.createSpan({ cls: 'hr-rev-unit', text: 'marks' });
 
-        this.errorSection = this.contentEl.createEl('section', { cls: 'hr-revision-error-section' });
-        this.errorSection.createEl('h3', { text: 'Log mistakes' });
-        this.errorSection.createEl('p', {
-            text: 'Add the topic, mistake type, and what to remember. You can add multiple entries here.',
-            cls: 'setting-item-description',
-        });
-        const logPathField = this.errorSection.createEl('label', { text: 'Error log path template' });
-        this.errorLogPathInput = logPathField.createEl('input', {
-            attr: {
-                type: 'text',
-                value: this.plugin.settings.revisionErrorLogPath,
-                placeholder: 'subjects/{subjectName}/error log.md',
-            },
-        });
-        this.errorLogPathInput.setAttribute('aria-label', 'Error log path template');
-        this.errorLogPathInput.addEventListener('input', () => this._refreshErrorSuggestions());
-        this.errorRowsEl = this.errorSection.createEl('div', { cls: 'hr-revision-error-rows' });
-        this.addErrorButton = this.errorSection.createEl('button', { text: 'Add another mistake' });
-        this.addErrorButton.setAttribute('type', 'button');
-        this.addErrorButton.addEventListener('click', () => this._addErrorRow());
+        this.errorSection = el.createDiv('hr-revision-error-section');
+        const subjectRow = this.errorSection.createDiv('hr-rev-card hr-rev-subject');
+        subjectRow.createSpan({ cls: 'hr-rev-label', text: 'Subject' });
+        this.subjectSelect = subjectRow.createEl('select', { cls: 'dropdown', attr: { 'aria-label': 'Subject' } });
+        const subjects = this._subjects();
+        if (!subjects.length) this.subjectSelect.createEl('option', { attr: { value: '' }, text: 'No subject folders found' });
+        subjects.forEach(name => this.subjectSelect.createEl('option', { attr: { value: name }, text: name }));
+        const last = this.plugin.runState?.lastRevisionSubject;
+        if (subjects.includes(last)) this.subjectSelect.value = last;
+        this.subjectSelect.addEventListener('change', () => this.errorRows.forEach(row => this._fillTopics(row)));
 
-        this.statusEl = this.contentEl.createEl('div', { cls: 'hr-revision-score-status' });
-        this.actions = this.contentEl.createEl('div', { cls: 'modal-button-container' });
-        this.saveButton = this.actions.createEl('button', { text: 'Save score' });
-        this.saveButton.addClass('mod-cta');
+        this.errorRowsEl = this.errorSection.createDiv('hr-rev-mistakes');
+        const add = this.errorSection.createEl('button', { cls: 'hr-rev-add', text: '+ Add mistake', attr: { type: 'button' } });
+        add.addEventListener('click', () => this._addErrorRow());
+
+        this.statusEl = el.createDiv('hr-revision-score-status');
+        this.actions = el.createDiv('modal-button-container');
+        this.saveButton = this.actions.createEl('button', { cls: 'mod-cta', text: 'Save' });
         this.saveButton.addEventListener('click', () => this._submit());
-        const cancel = this.actions.createEl('button', { text: 'Cancel' });
-        cancel.addEventListener('click', () => this.close());
+        this.actions.createEl('button', { text: 'Cancel' }).addEventListener('click', () => this.close());
 
-        this.scoredInput.addEventListener('input', () => this._updateErrorVisibility());
-        this.completedInput.addEventListener('input', () => this._updateErrorVisibility());
         this._addErrorRow();
         this._updateErrorVisibility();
         this.scoredInput.focus();
     }
-    _subjectRoot(path = this.errorLogPathInput.value) {
-        const parts = String(path || '').trim().replace(/^\/+/, '').split('/');
-        const subjectIndex = parts.findIndex(part => part.includes('{subjectName}'));
-        return subjectIndex < 0 ? parts.slice(0, -1).join('/') : parts.slice(0, subjectIndex).join('/');
+    _subjectRoot() {
+        const parts = this.logTemplate.split('/');
+        const index = parts.findIndex(part => part.includes('{subjectName}'));
+        return index < 0 ? parts.slice(0, -1).join('/') : parts.slice(0, index).join('/');
     }
-    _topicsForSubject(subject, path = this.errorLogPathInput.value) {
-        const root = this._subjectRoot(path);
-        const template = String(path).trim().replace(/^\/+/, '');
-        const hasSubjectPlaceholder = template.includes('{subjectName}');
-        const subjectFolder = hasSubjectPlaceholder ? [root, subject].filter(Boolean).join('/') : root;
-        const folder = `${subjectFolder}/notes`;
-        return this.app.vault.getMarkdownFiles()
-            .filter(file => file.path.slice(0, file.path.lastIndexOf('/')) === folder)
-            .map(file => file.basename)
-            .sort((a, b) => a.localeCompare(b));
-    }
-    _subjectsForPath(path = this.errorLogPathInput.value) {
-        const root = this._subjectRoot(path);
-        if (!String(path).includes('{subjectName}')) {
-            return [root.split('/').pop() || 'General'];
-        }
+    _subjects() {
+        const root = this._subjectRoot();
+        if (!this.logTemplate.includes('{subjectName}')) return [root.split('/').pop() || 'General'];
         const prefix = root ? `${root}/` : '';
         return [...new Set(this.app.vault.getMarkdownFiles()
             .filter(file => file.path.startsWith(prefix))
-            .map(file => {
-                const relative = file.path.slice(prefix.length);
-                return relative.includes('/') ? relative.split('/')[0] : '';
-            })
-            .filter(Boolean))].sort((a, b) => a.localeCompare(b));
+            .map(file => file.path.slice(prefix.length))
+            .filter(relative => relative.includes('/'))
+            .map(relative => relative.split('/')[0]))].sort((a, b) => a.localeCompare(b));
+    }
+    _topics(subject) {
+        const root = this._subjectRoot();
+        const folder = `${this.logTemplate.includes('{subjectName}') ? [root, subject].filter(Boolean).join('/') : root}/notes`;
+        return this.app.vault.getMarkdownFiles()
+            .filter(file => file.parent?.path === folder || file.path.slice(0, file.path.lastIndexOf('/')) === folder)
+            .map(file => file.basename)
+            .sort((a, b) => a.localeCompare(b));
     }
     _updateErrorVisibility() {
         const scored = Number(this.scoredInput.value);
         const completed = Number(this.completedInput.value);
         this.errorSection.classList.toggle('is-visible',
-            Number.isFinite(scored) && Number.isFinite(completed) && completed > scored);
+            this.scoredInput.value !== '' && Number.isFinite(scored) && Number.isFinite(completed) && completed > scored);
+    }
+    _fillTopics(row) {
+        const current = row.topic.value;
+        row.topic.empty();
+        const topics = this._topics(this.subjectSelect.value);
+        row.topic.createEl('option', { attr: { value: '' }, text: topics.length ? 'Topic' : 'No topic notes' });
+        topics.forEach(name => row.topic.createEl('option', { attr: { value: name }, text: name }));
+        if (topics.includes(current)) row.topic.value = current;
     }
     _addErrorRow() {
-        const rowEl = this.errorRowsEl.createEl('div', { cls: 'hr-revision-error-row' });
-        const subject = rowEl.createEl('select', { attr: { 'aria-label': 'Subject' } });
-        const otherSubject = rowEl.createEl('input', {
-            attr: { type: 'text', placeholder: 'Enter subject folder name' },
-        });
-        otherSubject.setAttribute('aria-label', 'Custom subject folder');
-        otherSubject.addClass('hr-revision-other-subject');
-        const topicListId = `hr-revision-topics-${Date.now()}-${this.errorRows.length}`;
-        const topicList = rowEl.createEl('datalist', { attr: { id: topicListId } });
-        const topic = rowEl.createEl('input', {
-            attr: { type: 'text', list: topicListId, placeholder: 'Topic (choose or type)' },
-        });
-        topic.setAttribute('aria-label', 'Error topic');
-        const subjectValue = () => subject.value === '__other__'
-            ? otherSubject.value.trim()
-            : subject.value;
-        const refreshTopics = () => {
-            topicList.empty();
-            this._topicsForSubject(subjectValue()).forEach(name =>
-                topicList.createEl('option', { attr: { value: name } }));
-        };
-        subject.addEventListener('change', () => {
-            otherSubject.classList.toggle('is-visible', subject.value === '__other__');
-            refreshTopics();
-        });
-        otherSubject.addEventListener('input', refreshTopics);
-        const type = rowEl.createEl('select', { attr: { 'aria-label': 'Mistake type' } });
-        [
-            ['knowledge', 'Knowledge'],
-            ['wrong term', 'Wrong term'],
-            ['method error', 'Method error'],
-            ['misread', 'Misread'],
-            ['timing', 'Timing'],
-        ].forEach(([value, label]) => type.createEl('option', { attr: { value }, text: label }));
-        const fix = rowEl.createEl('textarea', { attr: { rows: '2', placeholder: 'What did you get wrong, and what is the correction?' } });
-        fix.setAttribute('aria-label', 'Mistake and correction');
-        const remove = rowEl.createEl('button', { text: 'Remove' });
-        remove.setAttribute('type', 'button');
+        const rowEl = this.errorRowsEl.createDiv('hr-rev-card hr-revision-error-row');
+        const topic = rowEl.createEl('select', { cls: 'dropdown hr-rev-topic', attr: { 'aria-label': 'Topic' } });
+        const type = rowEl.createEl('select', { cls: 'dropdown hr-rev-type', attr: { 'aria-label': 'Mistake type' } });
+        [['knowledge', 'Knowledge'], ['wrong term', 'Wrong term'], ['method error', 'Method'], ['misread', 'Misread'], ['timing', 'Timing']]
+            .forEach(([value, label]) => type.createEl('option', { attr: { value }, text: label }));
+        const remove = rowEl.createEl('button', { cls: 'hr-rev-remove', text: '×', attr: { type: 'button', 'aria-label': 'Remove mistake' } });
+        const fix = rowEl.createEl('input', { cls: 'hr-rev-fix', attr: { type: 'text', placeholder: 'Correction', 'aria-label': 'Mistake and correction' } });
+        const row = { element: rowEl, topic, type, fix };
         remove.addEventListener('click', () => {
             if (this.errorRows.length <= 1) return;
-            this.errorRows = this.errorRows.filter(row => row.element !== rowEl);
+            this.errorRows = this.errorRows.filter(item => item !== row);
             rowEl.remove();
         });
-        this.errorRows.push({ element: rowEl, subject, otherSubject, subjectValue, topic, topicList, type, fix });
-        this._refreshSubjectOptions(this.errorRows[this.errorRows.length - 1]);
-    }
-    _refreshSubjectOptions(row) {
-        const current = row.subject.value;
-        row.subject.empty();
-        row.subject.createEl('option', { attr: { value: '' }, text: 'Choose subject' });
-        const subjects = this._subjectsForPath();
-        subjects.forEach(subject => row.subject.createEl('option', { attr: { value: subject }, text: subject }));
-        row.subject.createEl('option', { attr: { value: '__other__' }, text: 'Other…' });
-        if (subjects.includes(current)) row.subject.value = current;
-        else if (current && current !== '__other__') {
-            row.subject.value = '__other__';
-            row.otherSubject.value = current;
-        }
-        row.otherSubject.classList.toggle('is-visible', row.subject.value === '__other__');
-        this._refreshTopics(row);
-    }
-    _refreshTopics(row) {
-        row.topicList.empty();
-        this._topicsForSubject(row.subjectValue()).forEach(topic =>
-            row.topicList.createEl('option', { attr: { value: topic } }));
-    }
-    _refreshErrorSuggestions() {
-        this.errorRows.forEach(row => this._refreshSubjectOptions(row));
+        this.errorRows.push(row);
+        this._fillTopics(row);
     }
     _readErrors() {
+        const subject = this.subjectSelect.value;
         return this.errorRows.map(row => ({
-            subject: row.subjectValue(),
-            topic: row.topic.value.trim(),
+            subject,
+            topic: row.topic.value,
             type: row.type.value,
             fix: row.fix.value.trim(),
         }));
@@ -2027,54 +1969,54 @@ class RevisionScoreModal extends Modal {
         const completed = Number(this.completedInput.value);
         if (!Number.isSafeInteger(scored) || scored < 0
             || !Number.isSafeInteger(completed) || completed <= 0) {
-            this.statusEl.setText('Enter whole-number marks; completed marks must be greater than zero.');
+            this.statusEl.setText('Enter whole-number marks; total marks must be above zero.');
             return;
         }
         if (scored > completed) {
-            this.statusEl.setText('Marks scored cannot exceed marks completed.');
+            this.statusEl.setText('Marks scored cannot exceed total marks.');
             return;
         }
         const errors = scored < completed ? this._readErrors() : [];
-        if (scored < completed && (!errors.length || errors.some(error => !error.subject || !error.topic || !error.fix))) {
-            this.statusEl.setText('For an incomplete score, complete the subject, topic, and mistake/correction for each error entry.');
+        if (scored < completed && (!this.subjectSelect.value || errors.some(error => !error.topic || !error.fix))) {
+            this.statusEl.setText('Choose a subject, and a topic and correction for each mistake.');
             this.errorSection.addClass('is-visible');
             return;
         }
-        this.actions.querySelectorAll('button').forEach(button => { button.disabled = true; });
-        this.statusEl.setText(this.errorsSaved ? 'Saving score…' : 'Saving error log and score…');
+        const buttons = () => this.contentEl.querySelectorAll('button');
+        buttons().forEach(button => { button.disabled = true; });
+        this.statusEl.setText(this.errorsSaved ? 'Saving score…' : 'Saving…');
         let result;
         try {
             result = await this.plugin._saveRevisionScore({
-                scored, completed, errors, errorLogPath: this.errorLogPathInput.value,
+                scored, completed, errors,
                 skipScore: Boolean(this.scoreSaved),
                 skipErrors: Boolean(this.errorsSaved),
             });
         } catch (error) {
             console.error('[HabitRadar] unable to save revision score:', error);
             this.statusEl.setText('Could not save the revision score. Check the console for details.');
-            this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
+            buttons().forEach(button => { button.disabled = false; });
             return;
+        }
+        if (errors.length && result.errorsSaved && this.plugin.runState) {
+            this.plugin.runState.lastRevisionSubject = this.subjectSelect.value;
+            this.plugin._saveAll().catch(() => {});
         }
         if (result.scoreSaved) this.scoreSaved = true;
         if (result.errorsSaved) {
             this.errorsSaved = true;
-            this.scoredInput.disabled = true;
-            this.completedInput.disabled = true;
-            this.errorSection.querySelectorAll('input, select, textarea, button')
-                .forEach(element => { element.disabled = true; });
+            this.errorSection.querySelectorAll('input, select, button').forEach(element => { element.disabled = true; });
         }
-        if (result.scoreSaved) {
+        if (result.scoreSaved || result.errorsSaved) {
             this.scoredInput.disabled = true;
             this.completedInput.disabled = true;
         }
-        if (result.errorsSaved && result.scoreSaved) this.close();
-        else {
-            this.statusEl.setText(result.errorsSaved
-                ? 'Errors are saved, but the score was not. Retry to save the score without duplicating log entries.'
-                : 'Neither the score nor its errors were fully saved. Correct the issue and retry.');
-            this.saveButton.textContent = result.errorsSaved ? 'Retry score' : 'Retry save';
-            this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
-        }
+        if (result.errorsSaved && result.scoreSaved) { this.close(); return; }
+        this.statusEl.setText(result.errorsSaved
+            ? 'Mistakes are logged, but the score was not saved. Retry to save the score.'
+            : 'Nothing was saved. Correct the issue and retry.');
+        this.saveButton.textContent = 'Retry';
+        this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
     }
 }
 
@@ -3504,7 +3446,7 @@ class HabitRadarPlugin extends Plugin {
     }
     _openRevisionScoreModal() { new RevisionScoreModal(this.app, this).open(); }
     async _saveRevisionScore({
-                                 scored: score, completed: possible, errors, errorLogPath,
+                                 scored: score, completed: possible, errors,
                                  skipScore = false, skipErrors = false,
                              }) {
         if (!Number.isSafeInteger(score) || score < 0
@@ -3526,7 +3468,7 @@ class HabitRadarPlugin extends Plugin {
         }
 
         if (errors.length && !skipErrors) {
-            const logTemplate = String(errorLogPath || this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
+            const logTemplate = String(this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
             const subjectPlaceholder = '{subjectName}';
             if (!logTemplate || logTemplate.split('/').includes('..')
                 || (logTemplate.includes(subjectPlaceholder) && logTemplate.split(subjectPlaceholder).length !== 2)) {
@@ -3597,17 +3539,6 @@ class HabitRadarPlugin extends Plugin {
                 return { scoreSaved: false, errorsSaved: false };
             }
             errorsSaved = true;
-            const configuredPath = String(this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
-            if (configuredPath !== logTemplate) {
-                const previousPath = this.settings.revisionErrorLogPath;
-                this.settings.revisionErrorLogPath = logTemplate;
-                try { await this.saveSettings(); }
-                catch (error) {
-                    this.settings.revisionErrorLogPath = previousPath;
-                    console.error('[HabitRadar] unable to save revision error-log path:', error);
-                    new Notice('Habit Radar: errors were logged, but the updated error-log path could not be saved in settings.');
-                }
-            }
         }
 
         if (!skipScore) {
@@ -4501,7 +4432,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
 
             new Setting(revision)
                 .setName('Revision error log path')
-                .setDesc('Vault-relative Markdown path or template. Use {subjectName} to write errors to each subject’s own log; topic suggestions come from subjects/{subjectName}/notes.')
+                .setDesc('Where mistakes are logged. Use {subjectName} for one log per subject folder; the score form lists those folders as subjects and the notes in each subject’s notes folder as topics.')
                 .addText(text => text
                     .setPlaceholder('subjects/{subjectName}/error log.md')
                     .setValue(this.plugin.settings.revisionErrorLogPath)

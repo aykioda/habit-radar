@@ -299,91 +299,55 @@ body {
   cursor: pointer;
 }
 
-.hr-revision-score-modal {
-  width: min(680px, calc(100vw - 32px));
+.hr-revision-score-modal { width: min(440px, calc(100vw - 24px)); }
+.hr-revision-score-modal .modal-content { display: flex; flex-direction: column; gap: var(--hr-gap); }
+.hr-rev-title { margin: 0 0 4px; font-size: var(--hr-fs-l); }
+.hr-rev-card {
+  display: flex;
+  align-items: center;
+  gap: var(--hr-gap);
+  padding: 8px var(--hr-card-padding);
+  border: 1px solid var(--hr-border);
+  border-radius: var(--hr-radius-card);
+  background: var(--hr-card-bg);
 }
-
-.hr-revision-score-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 14px;
+.hr-rev-mark {
+  width: 64px;
+  text-align: center;
+  font-size: var(--hr-fs-l);
+  font-weight: 700;
 }
-
-.hr-revision-score-fields label {
-  display: grid;
-  gap: 5px;
-  color: var(--text-muted);
-  font-size: var(--hr-fs-m);
+.hr-rev-sep, .hr-rev-unit, .hr-rev-label { color: var(--hr-text-muted); font-size: var(--hr-fs-m); }
+.hr-rev-subject select { flex: 1; min-width: 0; }
+.hr-revision-error-section { display: none; flex-direction: column; gap: 6px; }
+.hr-revision-error-section.is-visible { display: flex; }
+.hr-rev-mistakes { display: flex; flex-direction: column; gap: 6px; }
+.hr-revision-error-row { flex-wrap: wrap; gap: 6px; }
+.hr-rev-topic { flex: 1 1 120px; min-width: 0; }
+.hr-rev-type { flex: 0 0 auto; }
+.hr-rev-fix { flex: 1 1 100%; min-width: 0; }
+.hr-rev-remove {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 0 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--hr-text-muted);
 }
-
-.hr-revision-error-section > label {
-  display: grid;
-  gap: 5px;
-  margin-bottom: 8px;
-  color: var(--text-muted);
-  font-size: var(--hr-fs-m);
-}
-
-.hr-revision-score-fields input,
-.hr-revision-error-section > label input,
-.hr-revision-error-row input,
-.hr-revision-error-row select,
-.hr-revision-error-row textarea {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid var(--background-modifier-border);
+.hr-rev-add {
+  align-self: flex-start;
+  border: 0;
   border-radius: var(--hr-radius-control);
-  padding: 8px;
-  background: var(--background-primary);
-  color: var(--text-normal);
+  background: var(--hr-accent-soft);
+  box-shadow: none;
+  color: var(--hr-text);
+  font-size: var(--hr-fs-s);
+  font-weight: 600;
 }
-
-.hr-revision-error-section {
-  display: none;
-  margin-top: 12px;
-}
-
-.hr-revision-error-section.is-visible {
-  display: block;
-}
-
-.hr-revision-error-section h3 {
-  margin-bottom: 4px;
-}
-
-.hr-revision-error-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(95px, 125px) auto;
-  gap: 8px;
-  margin: 10px 0;
-  padding: 10px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--hr-radius-control);
-}
-
-.hr-revision-error-row textarea {
-  grid-column: 1 / 5;
-  resize: vertical;
-}
-
-.hr-revision-other-subject {
-  display: none;
-}
-
-.hr-revision-other-subject.is-visible {
-  display: block;
-}
-
-.hr-revision-error-row button {
-  align-self: center;
-}
-
-.hr-revision-score-status {
-  min-height: 1.4em;
-  margin-top: 8px;
-  color: var(--text-muted);
-  font-size: var(--hr-fs-m);
+.hr-revision-score-status { min-height: 1.2em; color: var(--hr-text-muted); font-size: var(--hr-fs-s); }
+@media (pointer: coarse) {
+  .hr-rev-mark, .hr-rev-fix, .hr-revision-score-modal select { min-height: 40px; font-size: 16px; }
+  .hr-rev-add, .hr-rev-remove { min-height: 36px; }
 }
 
 /* ── Section labels ─────────────────────────────────────────── */
@@ -1270,7 +1234,6 @@ body {
 .hr-daily-completion-card,
 .habit-inline-entry,
 .habit-subedit-section,
-.hr-revision-error-row,
 .habit-progress-scroll > .setting-item {
   border: 1px solid var(--hr-border);
   border-radius: var(--hr-radius-card);
