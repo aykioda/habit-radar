@@ -1406,3 +1406,56 @@ body .hra-desc { font-size: var(--hr-fs-m); }
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+
+/* ── Habit heatmap (Statistics → Habit breakdown) ── */
+.hr-heatmap {
+  display: grid;
+  grid-template-columns: repeat(var(--hr-heat-weeks), 1fr);
+  grid-template-rows: repeat(7, auto);
+  grid-auto-flow: column;
+  gap: 2px;
+  max-width: 300px;
+}
+.hr-heat {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: var(--hr-track);
+}
+.hr-heat.is-done { background: var(--hr-accent); }
+.hr-heat.is-missed { background: color-mix(in srgb, var(--hr-danger) 22%, var(--hr-track)); }
+.hr-heat.is-today { box-shadow: inset 0 0 0 1px var(--hr-accent); }
+.hr-heat.is-off { opacity: .35; }
+.hr-heat.is-future { visibility: hidden; }
+
+/* ── Achievement progress bars ── */
+.hr-ach-list { display: grid; gap: var(--hr-gap); }
+.hr-ach-row {
+  display: grid;
+  gap: 4px;
+  padding: var(--hr-card-padding);
+  border: 1px solid var(--hr-border);
+  border-radius: var(--hr-radius-card);
+  background: var(--hr-card-bg);
+  --hr-ach-col: #8b93a3;
+}
+.hr-ach-rare { --hr-ach-col: #2bb3c6; }
+.hr-ach-epic { --hr-ach-col: #8a5cff; }
+.hr-ach-legend { --hr-ach-col: #e0a92a; }
+.hr-ach-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--hr-gap); }
+.hr-ach-head strong { color: var(--hr-text); font-size: var(--hr-fs-m); }
+.hr-ach-count { color: var(--hr-text-muted); font-size: var(--hr-fs-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hr-ach-desc { color: var(--hr-text-muted); font-size: var(--hr-fs-s); }
+.hr-ach-row .hr-breakdown-track > div { background: var(--hr-ach-col); }
+.hr-ach-row.is-unlocked { border-color: color-mix(in srgb, var(--hr-ach-col) 45%, var(--hr-border)); }
+.hr-ach-row.is-unlocked .hr-ach-head strong { color: var(--hr-ach-col); }
+
+/* ── Focus habit badge ── */
+.habit-focus-badge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 2px 6px;
+  background: color-mix(in srgb, #3fbf4a 18%, transparent);
+  color: #3fbf4a;
+  font-size: var(--hr-fs-s);
+  font-weight: 800;
+}
