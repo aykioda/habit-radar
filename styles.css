@@ -81,8 +81,7 @@ body {
   gap: 8px;
 }
 
-.hr-stat-card,
-.hr-breakdown-row {
+.hr-stat-card {
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--hr-border);
@@ -116,8 +115,7 @@ body {
   font-size: var(--hr-fs-l);
 }
 
-.hr-level-history,
-.hr-habit-breakdown {
+.hr-level-history {
   display: grid;
   gap: 6px;
 }
@@ -140,42 +138,19 @@ body {
   color: var(--hr-accent);
 }
 
-.hr-level-track,
-.hr-breakdown-track {
+.hr-level-track {
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--hr-track);
 }
 
-.hr-level-track > div,
-.hr-breakdown-track > div {
+.hr-level-track > div {
   height: 100%;
   border-radius: inherit;
   background: var(--hr-accent);
 }
 
-.hr-breakdown-row {
-  display: grid;
-  gap: 7px;
-}
-
-.hr-breakdown-details {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.hr-breakdown-details strong {
-  overflow: hidden;
-  color: var(--hr-text);
-  font-size: var(--hr-fs-m);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hr-breakdown-details span,
 .hr-stats-empty {
   margin: 0;
   color: var(--hr-text-muted);
@@ -1229,7 +1204,6 @@ body {
 .hr-nn-summary,
 .hr-water-card,
 .hr-stat-card,
-.hr-breakdown-row,
 .hr-level-history,
 .hr-daily-completion-card,
 .habit-inline-entry,
@@ -1243,14 +1217,12 @@ body {
 .hr-nn-summary,
 .hr-water-card,
 .hr-stat-card,
-.hr-breakdown-row,
 .hr-level-history,
 .habit-progress-scroll > .setting-item { padding: var(--hr-card-padding); }
 .hr-nn-summary,
 .hr-water-card,
 .habit-inline-entry,
 .habit-progress-scroll > .setting-item { margin: 0 0 var(--hr-gap); }
-.hr-habit-breakdown { gap: var(--hr-gap); }
 .hr-settings-section { border-radius: var(--hr-radius-card); }
 
 /* Trackers: icon, heading and value on top, progress underneath */
@@ -1271,8 +1243,7 @@ body {
 .hr-nn-boxes { grid-column: 2 / -1; grid-row: 2; gap: 4px; }
 .hr-nn-box { height: 8px; }
 .hr-widget-progress,
-.hr-level-track,
-.hr-breakdown-track { height: 6px; }
+.hr-level-track { height: 6px; }
 
 /* Buttons */
 .hr-water-add,
@@ -1407,7 +1378,7 @@ body .hra-desc { font-size: var(--hr-fs-m); }
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Habit heatmap (Statistics → Habit breakdown) ── */
+/* ── Habit heatmap (radar popup) ── */
 .hr-heatmap {
   display: grid;
   grid-template-columns: repeat(var(--hr-heat-weeks), 1fr);
@@ -1574,3 +1545,4 @@ body .hra-desc { font-size: var(--hr-fs-m); }
   font-size: var(--hr-fs-s);
   font-weight: 800;
 }
+.hr-trophy-more.is-hidden { display: none; }

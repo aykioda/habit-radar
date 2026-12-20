@@ -1573,17 +1573,10 @@ class HabitDashboardView extends ItemView {
 
     _buildStatistics(container, habits) {
         const month = hrNow().format('YYYY-MM');
-        const stats = habits.map(habit => {
-            const start = moment(month, 'YYYY-MM').startOf('month');
-            const end = hrNow().startOf('day');
-            let scheduled = 0, completed = 0;
-            for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
-                if (!habitScheduledOn(habit, day)) continue;
-                scheduled++;
-                if (habit.instanceSet.has(day.format(DATE_FMT))) completed++;
-            }
-            return { habit, scheduled, completed, rate: scheduled ? completed / scheduled : 0 };
-        });
+        const today = hrNow().startOf('day');
+        // Today only counts once it's done, so an unfinished day doesn't lower the rate.
+        const stats = habits.map(habit => ({ habit, ...rateBetween(habit, today.clone().startOf('month'),
+            habit.instanceSet.has(today.format(DATE_FMT)) ? today : today.clone().subtract(1, 'day')) }));
         const ranked = stats.filter(item => item.scheduled > 0).sort((a, b) => b.rate - a.rate);
         const summary = container.createEl('section', { cls: 'hr-stats-summary' });
         const monthlyLevel = calcOverallMonthlyLevel(habits);
@@ -1933,6 +1926,9 @@ class HabitProgressView extends ItemView {
         });
         const more = shelf.createEl('button', { cls: 'hr-trophy-more', text: '»', attr: { type: 'button', 'aria-label': 'Scroll achievements' } });
         more.addEventListener('click', () => row.scrollBy({ left: row.clientWidth * .8, behavior: 'smooth' }));
+        const updateMore = () => more.toggleClass('is-hidden', row.scrollLeft + row.clientWidth >= row.scrollWidth - 4);
+        row.addEventListener('scroll', updateMore, { passive: true });
+        window.requestAnimationFrame(updateMore);
         detail.setText('Tap an achievement for details. Badges show % progress.');
         container.createEl('p', {
             text: 'Reflection achievements count notes with habitReflection: true and a habit: [[Habit note]] property.',
@@ -2038,7 +2034,7 @@ class RevisionScoreModal extends Modal {
         const root = this._subjectRoot();
         const folder = `${this.logTemplate.includes('{subjectName}') ? [root, subject].filter(Boolean).join('/') : root}/notes`;
         return this.app.vault.getMarkdownFiles()
-            .filter(file => file.parent?.path === folder || file.path.slice(0, file.path.lastIndexOf('/')) === folder)
+            .filter(file => file.path.slice(0, file.path.lastIndexOf('/')) === folder)
             .map(file => file.basename)
             .sort((a, b) => a.localeCompare(b));
     }
@@ -4233,8 +4229,6 @@ class HabitRadarPlugin extends Plugin {
                     : scheduledDays.length === 5 && [1, 2, 3, 4, 5].every(day => scheduledDays.includes(day)) ? 'Weekdays'
                         : scheduledDays.length === 2 && [0, 6].every(day => scheduledDays.includes(day)) ? 'Weekends'
                             : scheduledDays.map(day => WEEK_DAY_LABELS[day]).join(', ') || 'No scheduled days';
-                const previous = slots.slice(0, i).reverse().find(candidate =>
-                    candidate.days.some(day => slot.days.includes(day)));
                 const title = String(fm.title || file.basename);
                 const icon = String(fm.icon || '❓');
                 out.push({
@@ -4973,8 +4967,8 @@ class Achievements {
         if(changed){
             try{await this.writeStore();}
             catch(error){this.unlocked=previous;throw error;}
+            this.refreshViews();
         }
-        this.refreshViews();
     }
 
     enqueue(a){ this.queue.push(a); if(!this.busy) this.next(); }
