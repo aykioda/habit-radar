@@ -1109,17 +1109,18 @@ function makeLiveState(h) {
 }
 
 // Apply check-in rewards to lifetime and monthly XP.
-function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0, revisionMultiplier = 1) {
+function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0, revisionMultiplier = 1, focusMultiplier = 1) {
     liveState.verifiedChecks = (liveState.verifiedChecks || 0) + 1;
     const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
     const base = xpPerPress(streak, penalty);
     const chainBonus = base * (chainMultiplier - 1);
     const waterBonus = (base + chainBonus) * (waterMultiplier - 1);
     const revisionBonus = (base + chainBonus) * (revisionMultiplier - 1);
+    const focusBonus = (base + chainBonus) * (focusMultiplier - 1);
     const randomBonus = Math.random() < RANDOM_REWARD_CHANCE
         ? 1 + Math.floor(Math.random() * RANDOM_REWARD_MAX_XP)
         : 0;
-    const earned = base + chainBonus + waterBonus + revisionBonus + randomBonus + comboBonus;
+    const earned = base + chainBonus + waterBonus + revisionBonus + focusBonus + randomBonus + comboBonus;
     const previousLifetimeLevel = liveState.level;
     const previousMonthlyLevel = liveState.monthlyLevel;
     applyXP(liveState, earned);
@@ -1139,7 +1140,7 @@ function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainM
     const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
     const achievement = finished && [7, 30, 365].includes(newStreak) ? newStreak : null;
     return {
-        earned, finished, base, streakBonus: base - BASE_XP, waterBonus, revisionBonus, chainBonus, randomBonus, comboBonus,
+        earned, finished, base, streakBonus: base - BASE_XP, waterBonus, revisionBonus, focusBonus, chainBonus, randomBonus, comboBonus,
         leveledUp: liveState.level > previousLifetimeLevel || liveState.monthlyLevel > previousMonthlyLevel,
         achievement,
     };
@@ -1157,12 +1158,128 @@ function xpBarData(before, after, earned) {
     };
 }
 
+// One cell per day for the last `weeks` weeks, one column per week (Mon–Sun).
+function buildHeatmap(container, habit, weeks = 3) {
+    const today = hrNow().startOf('day');
+    const start = today.clone().startOf('isoWeek').subtract(weeks - 1, 'weeks');
+    const created = habit.file.stat?.ctime ? moment(habit.file.stat.ctime) : null;
+    const grid = container.createDiv({ cls: 'hr-heatmap', attr: { role: 'img', 'aria-label': `${habit.label}: last ${weeks} weeks` } });
+    grid.style.setProperty('--hr-heat-weeks', weeks);
+    for (let day = start.clone(); day.isSameOrBefore(today.clone().endOf('isoWeek'), 'day'); day.add(1, 'day')) {
+        const key = day.format(DATE_FMT);
+        const state = day.isAfter(today, 'day') ? 'is-future'
+            : habit.instanceSet.has(key) ? 'is-done'
+                : habitScheduledOn(habit, day) && day.isBefore(today, 'day') && !(created && day.isBefore(created, 'day')) ? 'is-missed'
+                    : day.isSame(today, 'day') && habitScheduledOn(habit, day) ? 'is-today' : 'is-off';
+        grid.createDiv({ cls: `hr-heat ${state}`, attr: { title: `${day.format('ddd D MMM')}: ${
+            { 'is-done': 'done', 'is-missed': 'missed', 'is-today': 'due today', 'is-off': 'not scheduled', 'is-future': '' }[state]}` } });
+    }
+}
+
+// Completion rate this month up to yesterday; on the 1st, last month instead.
+function monthRate(habit, today = hrNow().startOf('day')) {
+    const end = today.clone().subtract(1, 'day');
+    return rateBetween(habit, end.clone().startOf('month'), end);
+}
+
+function rateBetween(habit, start, end) {
+    const created = habit.file.stat?.ctime ? moment(habit.file.stat.ctime).startOf('day') : null;
+    let scheduled = 0, completed = 0;
+    for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
+        if (created && day.isBefore(created, 'day')) continue;
+        if (!habitScheduledOn(habit, day)) continue;
+        scheduled++;
+        if (habit.instanceSet.has(day.format(DATE_FMT))) completed++;
+    }
+    return { scheduled, completed, rate: scheduled ? completed / scheduled : 0 };
+}
+
+// The scheduled habit with the lowest monthly completion rate earns FOCUS_MULTIPLIER today.
+const FOCUS_MULTIPLIER = 1.5;
+function pickFocusHabit(habits) {
+    return habits
+        .filter(habit => habit.todayActive)
+        .map(habit => ({ habit, ...monthRate(habit) }))
+        .filter(item => item.scheduled > 0)
+        .sort((a, b) => a.rate - b.rate || b.scheduled - a.scheduled || a.habit.label.localeCompare(b.habit.label))[0]?.habit ?? null;
+}
+
+// One axis per habit: this month's completion rate, with the two previous months as ghost shapes.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function buildCompletionRadar(container, stats) {
+    const W = 340, H = 320, cx = W / 2, cy = H / 2, R = 104;
+    const month = hrNow().startOf('month');
+    const past = [1, 2].map(back => {
+        const start = month.clone().subtract(back, 'months');
+        return stats.map(({ habit }) => rateBetween(habit, start, start.clone().endOf('month')).rate);
+    });
+    const angle = i => -Math.PI / 2 + i * 2 * Math.PI / stats.length;
+    const point = (i, r) => [cx + Math.cos(angle(i)) * r, cy + Math.sin(angle(i)) * r];
+    const wrap = container.createDiv('hr-radar');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Completion rate per habit this month');
+    wrap.appendChild(svg);
+    const add = (tag, attrs) => {
+        const el = document.createElementNS(SVG_NS, tag);
+        Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+        svg.appendChild(el);
+        return el;
+    };
+    [.25, .5, .75, 1].forEach(f => add('circle', { cx, cy, r: R * f, class: 'hr-radar-ring' }));
+    stats.forEach((_, i) => { const [x, y] = point(i, R); add('line', { x1: cx, y1: cy, x2: x, y2: y, class: 'hr-radar-axis' }); });
+    const shape = (rates, cls) => add('polygon', {
+        points: rates.map((rate, i) => point(i, R * Math.max(rate, .02)).map(n => n.toFixed(1)).join(',')).join(' '),
+        class: cls,
+    });
+    shape(past[1], 'hr-radar-ghost is-older');
+    shape(past[0], 'hr-radar-ghost');
+    shape(stats.map(item => item.rate), 'hr-radar-shape');
+    stats.forEach((item, i) => {
+        const [x, y] = point(i, R * Math.max(item.rate, .02));
+        add('circle', { cx: x, cy: y, r: 4.5, class: 'hr-radar-dot' });
+    });
+
+    let open = null;
+    stats.forEach((item, i) => {
+        const [x, y] = point(i, R + 34);
+        const label = wrap.createEl('button', { cls: 'hr-radar-label', attr: {
+            type: 'button', 'aria-expanded': 'false',
+            style: `left:${(x / W * 100).toFixed(2)}%;top:${(y / H * 100).toFixed(2)}%`,
+            title: `${item.completed}/${item.scheduled} scheduled days · last month ${Math.round(past[0][i] * 100)}%`,
+        } });
+        label.createSpan({ cls: 'hr-radar-value', text: `${Math.round(item.rate * 100)}` });
+        label.createSpan({ cls: 'hr-radar-name', text: `${item.habit.icon} ${item.habit.label}` });
+        label.addEventListener('click', () => {
+            const same = open?.label === label;
+            open?.pop.remove();
+            open?.label.setAttribute('aria-expanded', 'false');
+            open = null;
+            if (same) return;
+            const pop = wrap.createDiv('hr-radar-pop');
+            buildHeatmap(pop, item.habit, 3);
+            pop.createDiv({ cls: 'hr-radar-pop-note', text: `${item.completed}/${item.scheduled} days · best ${item.habit.streakBest}` });
+            const right = label.offsetLeft + label.offsetWidth / 2 + 4;
+            const fits = right + pop.offsetWidth <= wrap.clientWidth;
+            pop.style.left = `${fits ? right : Math.max(0, label.offsetLeft - label.offsetWidth / 2 - pop.offsetWidth - 4)}px`;
+            pop.style.top = `${Math.max(0, label.offsetTop - pop.offsetHeight / 2)}px`;
+            label.setAttribute('aria-expanded', 'true');
+            open = { label, pop };
+        });
+    });
+    const legend = container.createDiv('hr-radar-legend');
+    [['is-now', 'This month'], ['is-last', moment(month).subtract(1, 'month').format('MMM')], ['is-older', moment(month).subtract(2, 'months').format('MMM')]]
+        .forEach(([cls, text]) => { const item = legend.createSpan(); item.createEl('i', { cls }); item.appendText(text); });
+}
+
 function formatXPBreakdown(result) {
     const parts = [`base ${BASE_XP}`];
     if (result.streakBonus > 0) parts.push(`streak +${result.streakBonus.toFixed(1)}`);
     if (result.waterBonus > 0) parts.push(`water +${result.waterBonus.toFixed(1)}`);
     if (result.revisionBonus > 0) parts.push(`revision +${result.revisionBonus.toFixed(1)}`);
     if (result.chainBonus > 0) parts.push(`chain +${result.chainBonus.toFixed(1)}`);
+    if (result.focusBonus > 0) parts.push(`focus +${result.focusBonus.toFixed(1)}`);
     if (result.comboBonus > 0) parts.push(`daily combo +${result.comboBonus}`);
     if (result.randomBonus > 0) parts.push(`🎲 +${result.randomBonus}`);
     return parts.join(' · ');
@@ -1223,7 +1340,7 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
 
 /* ── Compact row ────────────────────────────────────────────── */
 function buildCompactRow(h, liveState, opts = {}) {
-    const { allDone, countdown, onPill, onLabel, nonNegotiables = [] } = opts;
+    const { allDone, countdown, onPill, onLabel, nonNegotiables = [], focus = false } = opts;
     const row = domEl('div', 'habit-compact-row');
     const required = new Set(nonNegotiables);
     const isRequired = h.slots.some((slot, i) =>
@@ -1247,6 +1364,10 @@ function buildCompactRow(h, liveState, opts = {}) {
         const badge = title.createEl('span', { cls: 'habit-nn-badge', text: '🎯' });
         badge.setAttribute('title', 'Non-negotiable');
         badge.setAttribute('aria-label', 'Non-negotiable');
+    }
+    if (focus) {
+        title.createEl('span', { cls: 'habit-focus-badge', text: `×${FOCUS_MULTIPLIER}`,
+            attr: { title: `Needs attention: ${FOCUS_MULTIPLIER}× XP today`, 'aria-label': `Needs attention, ${FOCUS_MULTIPLIER} times XP today` } });
     }
 
     const total    = h.timesPerDay;
@@ -1310,6 +1431,7 @@ class HabitDashboardView extends ItemView {
         const habits = await loadHabits(this.app, s.habitFolder, this.plugin.habitBackups);
         if (sequence !== this._renderSequence) return;
         this.plugin._updateCooldownPause(habits);
+        this._focusPath = this.plugin._focusHabitPath(habits);
         this._doneSubHabitKeys = new Set();
         habits.forEach(habit => habit.slots.forEach((slot, index) => {
             if (habit.slotsDoneToday.includes(slotKey(slot, index))) {
@@ -1451,17 +1573,10 @@ class HabitDashboardView extends ItemView {
 
     _buildStatistics(container, habits) {
         const month = hrNow().format('YYYY-MM');
-        const stats = habits.map(habit => {
-            const start = moment(month, 'YYYY-MM').startOf('month');
-            const end = hrNow().startOf('day');
-            let scheduled = 0, completed = 0;
-            for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
-                if (!habitScheduledOn(habit, day)) continue;
-                scheduled++;
-                if (habit.instanceSet.has(day.format(DATE_FMT))) completed++;
-            }
-            return { habit, scheduled, completed, rate: scheduled ? completed / scheduled : 0 };
-        });
+        const today = hrNow().startOf('day');
+        // Today only counts once it's done, so an unfinished day doesn't lower the rate.
+        const stats = habits.map(habit => ({ habit, ...rateBetween(habit, today.clone().startOf('month'),
+            habit.instanceSet.has(today.format(DATE_FMT)) ? today : today.clone().subtract(1, 'day')) }));
         const ranked = stats.filter(item => item.scheduled > 0).sort((a, b) => b.rate - a.rate);
         const summary = container.createEl('section', { cls: 'hr-stats-summary' });
         const monthlyLevel = calcOverallMonthlyLevel(habits);
@@ -1471,12 +1586,14 @@ class HabitDashboardView extends ItemView {
         levelCard.createEl('strong', { text: `Lv ${monthlyLevel.level}` });
         levelCard.createEl('span', { cls: 'hr-stat-detail', text: `${monthlyLevel.xp} / ${monthlyLevel.xpNeeded} XP · lifetime Lv ${lifetimeLevel.level}` });
 
-        const top = ranked[0], bottom = ranked[ranked.length - 1];
-        [[top, 'Best habit'], [bottom, 'Needs attention']].forEach(([item, label]) => {
+        const focusPath = this.plugin._focusHabitPath(habits);
+        const top = ranked[0];
+        const bottom = stats.find(item => item.habit.file.path === focusPath) ?? ranked[ranked.length - 1];
+        [[top, 'Best habit', ''], [bottom, 'Needs attention', bottom?.habit.file.path === focusPath ? ` · ×${FOCUS_MULTIPLIER} XP today` : '']].forEach(([item, label, extra]) => {
             const card = summary.createEl('div', { cls: 'hr-stat-card' });
             card.createEl('span', { cls: 'hr-stat-label', text: label });
             card.createEl('strong', { text: item ? `${item.habit.icon} ${item.habit.label}` : 'No scheduled habits' });
-            card.createEl('span', { cls: 'hr-stat-detail', text: item ? `${Math.round(item.rate * 100)}% · ${item.completed}/${item.scheduled} scheduled days` : 'Add scheduled habits to see a ranking' });
+            card.createEl('span', { cls: 'hr-stat-detail', text: item ? `${Math.round(item.rate * 100)}% · ${item.completed}/${item.scheduled} scheduled days${extra}` : 'Add scheduled habits to see a ranking' });
         });
 
         container.createEl('h3', { cls: 'hr-stats-heading', text: 'Level comparison by month' });
@@ -1509,17 +1626,12 @@ class HabitDashboardView extends ItemView {
             });
         }
 
-        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Habit breakdown' });
-        const breakdown = container.createEl('div', { cls: 'hr-habit-breakdown' });
-        if (!stats.length) breakdown.createEl('p', { cls: 'hr-stats-empty', text: 'No habits found.' });
-        [...stats].sort((a, b) => b.rate - a.rate).forEach(({ habit, scheduled, completed, rate }) => {
-            const row = breakdown.createEl('div', { cls: 'hr-breakdown-row' });
-            const details = row.createEl('div', { cls: 'hr-breakdown-details' });
-            details.createEl('strong', { text: `${habit.icon} ${habit.label}` });
-            details.createEl('span', { text: `${completed}/${scheduled} days · ${Math.round(rate * 100)}% · Lv ${habit.monthlyLevel} monthly / Lv ${habit.level} lifetime · ${habit.streakBest} best streak` });
-            const track = row.createEl('div', { cls: 'hr-breakdown-track' });
-            track.createEl('div', { attr: { style: `width:${(rate * 100).toFixed(1)}%` } });
-        });
+        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Habit completion' });
+        if (stats.length < 3) {
+            container.createEl('p', { cls: 'hr-stats-empty', text: 'The completion radar needs at least three habits.' });
+        } else {
+            buildCompletionRadar(container, stats);
+        }
     }
 
     _buildNonNegotiableSummary(container, habits) {
@@ -1634,6 +1746,7 @@ class HabitDashboardView extends ItemView {
             const row = buildCompactRow(h, liveState, {
                 allDone,
                 nonNegotiables: s.nonNegotiables,
+                focus: h.file.path === this._focusPath,
                 onLabel: () => openHabitFile(this.app, h.file),
                 countdown: allDone ? null : countdown,
                 onPill: nextAllowed ? (segEl, e, host) => pressSlot(nextIdx, segEl, e, host) : null,
@@ -1705,7 +1818,7 @@ class HabitDashboardView extends ItemView {
             before.slotsDoneToday = before.slotsDoneToday.slice(0, -1);
             const isFinishing = liveState.slotsDoneToday.length >= h.timesPerDay;
             const comboBonus = this.plugin._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
-            const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus, this.plugin._revisionMultiplier());
+            const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus, this.plugin._revisionMultiplier(), this.plugin._focusMultiplier(h));
             const { earned } = reward;
             spawnXPToast(host ?? segEl, `+${earned.toFixed(1)} XP`);
             spawnPulse(e.clientX, e.clientY);
@@ -1770,54 +1883,55 @@ class HabitProgressView extends ItemView {
         root.scrollTop = scrollTop;
     }
     async _buildAchievementProgress(container, sequence) {
-        const evidence = this.plugin.runState.achievementEvidence;
-        const vaultProgress = this.plugin.achievements
-            ? await this.plugin.achievements.readVault() : null;
-        const snapshot = this.plugin.achievements
-            ? await this.plugin.buildAchievementSnapshot() : null;
+        const ach = this.plugin.achievements;
+        const [vault, snapshot] = ach
+            ? await Promise.all([ach.readVault(), this.plugin.buildAchievementSnapshot()]) : [null, null];
         if (sequence !== this._renderSequence) return;
-        container.createEl('h2', { text: 'Achievement progress' });
-        if (snapshot) {
-            new Setting(container)
-                .setName('Lifetime level')
-                .setDesc(`Level ${snapshot.level} · next milestones: 10, 25, 50, 100.`);
-            new Setting(container)
-                .setName('Habit streaks')
-                .setDesc(`Best current streak ${snapshot.maxStreak} days · full-house streak ${snapshot.fullHouseStreak}/30 days.`);
+        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Achievements' });
+        if (!ach || !snapshot || !vault) {
+            container.createEl('p', { cls: 'hr-stats-empty', text: 'Achievement progress is unavailable.' });
+            return;
         }
-        new Setting(container)
-            .setName('Hydrated')
-            .setDesc(`${evidence.waterBonusDates.length}/30 unique days with a positive water XP bonus. Dates are recorded after successful check-ins and synced with plugin data.`);
-
-        (this.plugin.settings.nonNegotiables || []).forEach((reference, index) => {
-            const split = reference.lastIndexOf('::');
-            const path = split < 0 ? reference : reference.slice(0, split);
-            const streak = snapshot?.nonNegotiables[index]?.streak ?? 0;
-            new Setting(container)
-                .setName(`Non-negotiable: ${path.split('/').pop()}`)
-                .setDesc(`${streak} consecutive scheduled days verified. Progress starts when tracking begins; past sub-habit history cannot be reconstructed.`);
+        const others = REGISTRY.filter(a => a.id !== 'completionist');
+        const unlockedCount = REGISTRY.filter(a => ach.isUnlocked(a.id)).length;
+        container.createEl('p', { cls: 'hr-stat-detail', text: `${unlockedCount} of ${REGISTRY.length} unlocked` });
+        const shelf = container.createDiv('hr-trophies');
+        const row = shelf.createDiv('hr-trophy-row');
+        const detail = container.createDiv('hr-trophy-detail');
+        const rows = REGISTRY.map(a => {
+            const unlocked = ach.isUnlocked(a.id);
+            const [value, target] = a.id === 'completionist'
+                ? [others.filter(o => ach.isUnlocked(o.id)).length, others.length]
+                : GOALS[a.id](snapshot, vault);
+            const ratio = unlocked ? 1 : Math.max(0, Math.min(1, (Number(value) || 0) / target));
+            return { a, unlocked, value: Number(value) || 0, target, ratio };
+        }).filter(item => !item.a.hidden || item.unlocked || item.ratio > 0);
+        rows.sort((x, y) => (y.unlocked - x.unlocked) || (y.ratio - x.ratio));
+        const describe = ({ a, unlocked, value, target, ratio }) => `${a.label} — ${a.desc} · ${unlocked ? 'unlocked'
+            : ratio >= 1 ? 'unlocks on next check' : `${value.toLocaleString()} / ${target.toLocaleString()}`}`;
+        rows.forEach(item => {
+            const { a, unlocked, ratio } = item;
+            const tile = row.createEl('button', { cls: `hr-trophy hr-ach-${a.rarity}${unlocked ? ' is-unlocked' : ''}`,
+                attr: { type: 'button', 'aria-label': describe(item) } });
+            const icon = tile.createDiv('hr-trophy-icon');
+            icon.innerHTML = ICON[a.rarity];
+            if (!unlocked) icon.style.setProperty('--hr-trophy-fill', `${Math.round(ratio * 100)}%`);
+            tile.createSpan({ cls: 'hr-trophy-badge', text: unlocked ? '✓' : `${Math.floor(ratio * 100)}` });
+            tile.createSpan({ cls: 'hr-trophy-name', text: a.label });
+            tile.addEventListener('click', () => {
+                row.querySelectorAll('.is-selected').forEach(el => el.removeClass('is-selected'));
+                tile.addClass('is-selected');
+                detail.setText(describe(item));
+            });
         });
-
-        if (vaultProgress) {
-            new Setting(container).setName('Daily-note streak')
-                .setDesc(`${vaultProgress.dailyNoteStreak}/30 consecutive days.`);
-            new Setting(container).setName('Internal links')
-                .setDesc(`${vaultProgress.links}/100 links.`);
-            new Setting(container).setName('Vault words')
-                .setDesc(`${vaultProgress.words.toLocaleString()} / 250,000 words.`);
-            new Setting(container).setName('Habit reflections')
-                .setDesc(`${vaultProgress.reflectionNotes} verified reflection notes (Scribe: 1, Loremaster: 50).`);
-        }
-
-        container.createEl('h3', { text: 'Needs an integration or additional data' });
-        [
-            ['Phoenix', 'Habit Radar has no streak-restoration or grace-restore action to report.'],
-            ['Total Recall', 'Choose a spaced-repetition plugin before backlog-cleared events can be connected.'],
-        ].forEach(([name, description]) => {
-            new Setting(container).setName(name).setDesc(description);
-        });
+        const more = shelf.createEl('button', { cls: 'hr-trophy-more', text: '»', attr: { type: 'button', 'aria-label': 'Scroll achievements' } });
+        more.addEventListener('click', () => row.scrollBy({ left: row.clientWidth * .8, behavior: 'smooth' }));
+        const updateMore = () => more.toggleClass('is-hidden', row.scrollLeft + row.clientWidth >= row.scrollWidth - 4);
+        row.addEventListener('scroll', updateMore, { passive: true });
+        window.requestAnimationFrame(updateMore);
+        detail.setText('Tap an achievement for details. Badges show % progress.');
         container.createEl('p', {
-            text: 'Reflection achievements count Markdown notes with habitReflection: true and a habit: [[Habit note]] property. Older notes without these properties are not counted.',
+            text: 'Reflection achievements count notes with habitReflection: true and a habit: [[Habit note]] property.',
             cls: 'setting-item-description',
         });
     }
@@ -1857,167 +1971,109 @@ class RevisionScoreModal extends Modal {
         this.plugin = plugin;
         this.errorRows = [];
     }
+    get logTemplate() {
+        return String(this.plugin.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
+    }
     onOpen() {
         this.modalEl.addClass('hr-revision-score-modal');
-        this.contentEl.createEl('h2', { text: 'Add revision score' });
-        this.contentEl.createEl('p', {
-            text: 'Enter the marks scored and the total marks for this revision session.',
-            cls: 'setting-item-description',
-        });
+        const el = this.contentEl;
+        el.createEl('h3', { cls: 'hr-rev-title', text: '📝 Revision score' });
 
-        const scores = this.contentEl.createEl('div', { cls: 'hr-revision-score-fields' });
-        const scoredField = scores.createEl('label', { text: 'Marks scored' });
-        this.scoredInput = scoredField.createEl('input', { attr: { type: 'number', min: '0', step: '1', placeholder: 'e.g. 8' } });
-        this.scoredInput.setAttribute('aria-label', 'Marks scored');
-        const completedField = scores.createEl('label', { text: 'Total marks' });
-        this.completedInput = completedField.createEl('input', { attr: { type: 'number', min: '1', step: '1', placeholder: 'e.g. 10' } });
-        this.completedInput.setAttribute('aria-label', 'Marks completed');
+        const score = el.createDiv('hr-rev-card hr-rev-score');
+        const number = (placeholder, label, min) => {
+            const input = score.createEl('input', { cls: 'hr-rev-mark', attr: { type: 'number', inputmode: 'numeric', min, step: '1', placeholder, 'aria-label': label } });
+            input.addEventListener('input', () => this._updateErrorVisibility());
+            return input;
+        };
+        this.scoredInput = number('8', 'Marks scored', '0');
+        score.createSpan({ cls: 'hr-rev-sep', text: '/' });
+        this.completedInput = number('10', 'Total marks', '1');
+        score.createSpan({ cls: 'hr-rev-unit', text: 'marks' });
 
-        this.errorSection = this.contentEl.createEl('section', { cls: 'hr-revision-error-section' });
-        this.errorSection.createEl('h3', { text: 'Log mistakes' });
-        this.errorSection.createEl('p', {
-            text: 'Add the topic, mistake type, and what to remember. You can add multiple entries here.',
-            cls: 'setting-item-description',
-        });
-        const logPathField = this.errorSection.createEl('label', { text: 'Error log path template' });
-        this.errorLogPathInput = logPathField.createEl('input', {
-            attr: {
-                type: 'text',
-                value: this.plugin.settings.revisionErrorLogPath,
-                placeholder: 'subjects/{subjectName}/error log.md',
-            },
-        });
-        this.errorLogPathInput.setAttribute('aria-label', 'Error log path template');
-        this.errorLogPathInput.addEventListener('input', () => this._refreshErrorSuggestions());
-        this.errorRowsEl = this.errorSection.createEl('div', { cls: 'hr-revision-error-rows' });
-        this.addErrorButton = this.errorSection.createEl('button', { text: 'Add another mistake' });
-        this.addErrorButton.setAttribute('type', 'button');
-        this.addErrorButton.addEventListener('click', () => this._addErrorRow());
+        this.errorSection = el.createDiv('hr-revision-error-section');
+        const subjectRow = this.errorSection.createDiv('hr-rev-card hr-rev-subject');
+        subjectRow.createSpan({ cls: 'hr-rev-label', text: 'Subject' });
+        this.subjectSelect = subjectRow.createEl('select', { cls: 'dropdown', attr: { 'aria-label': 'Subject' } });
+        const subjects = this._subjects();
+        if (!subjects.length) this.subjectSelect.createEl('option', { attr: { value: '' }, text: 'No subject folders found' });
+        subjects.forEach(name => this.subjectSelect.createEl('option', { attr: { value: name }, text: name }));
+        const last = this.plugin.runState?.lastRevisionSubject;
+        if (subjects.includes(last)) this.subjectSelect.value = last;
+        this.subjectSelect.addEventListener('change', () => this.errorRows.forEach(row => this._fillTopics(row)));
 
-        this.statusEl = this.contentEl.createEl('div', { cls: 'hr-revision-score-status' });
-        this.actions = this.contentEl.createEl('div', { cls: 'modal-button-container' });
-        this.saveButton = this.actions.createEl('button', { text: 'Save score' });
-        this.saveButton.addClass('mod-cta');
+        this.errorRowsEl = this.errorSection.createDiv('hr-rev-mistakes');
+        const add = this.errorSection.createEl('button', { cls: 'hr-rev-add', text: '+ Add mistake', attr: { type: 'button' } });
+        add.addEventListener('click', () => this._addErrorRow());
+
+        this.statusEl = el.createDiv('hr-revision-score-status');
+        this.actions = el.createDiv('modal-button-container');
+        this.saveButton = this.actions.createEl('button', { cls: 'mod-cta', text: 'Save' });
         this.saveButton.addEventListener('click', () => this._submit());
-        const cancel = this.actions.createEl('button', { text: 'Cancel' });
-        cancel.addEventListener('click', () => this.close());
+        this.actions.createEl('button', { text: 'Cancel' }).addEventListener('click', () => this.close());
 
-        this.scoredInput.addEventListener('input', () => this._updateErrorVisibility());
-        this.completedInput.addEventListener('input', () => this._updateErrorVisibility());
         this._addErrorRow();
         this._updateErrorVisibility();
         this.scoredInput.focus();
     }
-    _subjectRoot(path = this.errorLogPathInput.value) {
-        const parts = String(path || '').trim().replace(/^\/+/, '').split('/');
-        const subjectIndex = parts.findIndex(part => part.includes('{subjectName}'));
-        return subjectIndex < 0 ? parts.slice(0, -1).join('/') : parts.slice(0, subjectIndex).join('/');
+    _subjectRoot() {
+        const parts = this.logTemplate.split('/');
+        const index = parts.findIndex(part => part.includes('{subjectName}'));
+        return index < 0 ? parts.slice(0, -1).join('/') : parts.slice(0, index).join('/');
     }
-    _topicsForSubject(subject, path = this.errorLogPathInput.value) {
-        const root = this._subjectRoot(path);
-        const template = String(path).trim().replace(/^\/+/, '');
-        const hasSubjectPlaceholder = template.includes('{subjectName}');
-        const subjectFolder = hasSubjectPlaceholder ? [root, subject].filter(Boolean).join('/') : root;
-        const folder = `${subjectFolder}/notes`;
+    _subjects() {
+        const root = this._subjectRoot();
+        if (!this.logTemplate.includes('{subjectName}')) return [root.split('/').pop() || 'General'];
+        const prefix = root ? `${root}/` : '';
+        return [...new Set(this.app.vault.getMarkdownFiles()
+            .filter(file => file.path.startsWith(prefix))
+            .map(file => file.path.slice(prefix.length))
+            .filter(relative => relative.includes('/'))
+            .map(relative => relative.split('/')[0]))].sort((a, b) => a.localeCompare(b));
+    }
+    _topics(subject) {
+        const root = this._subjectRoot();
+        const folder = `${this.logTemplate.includes('{subjectName}') ? [root, subject].filter(Boolean).join('/') : root}/notes`;
         return this.app.vault.getMarkdownFiles()
             .filter(file => file.path.slice(0, file.path.lastIndexOf('/')) === folder)
             .map(file => file.basename)
             .sort((a, b) => a.localeCompare(b));
     }
-    _subjectsForPath(path = this.errorLogPathInput.value) {
-        const root = this._subjectRoot(path);
-        if (!String(path).includes('{subjectName}')) {
-            return [root.split('/').pop() || 'General'];
-        }
-        const prefix = root ? `${root}/` : '';
-        return [...new Set(this.app.vault.getMarkdownFiles()
-            .filter(file => file.path.startsWith(prefix))
-            .map(file => {
-                const relative = file.path.slice(prefix.length);
-                return relative.includes('/') ? relative.split('/')[0] : '';
-            })
-            .filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    }
     _updateErrorVisibility() {
         const scored = Number(this.scoredInput.value);
         const completed = Number(this.completedInput.value);
         this.errorSection.classList.toggle('is-visible',
-            Number.isFinite(scored) && Number.isFinite(completed) && completed > scored);
+            this.scoredInput.value !== '' && Number.isFinite(scored) && Number.isFinite(completed) && completed > scored);
+    }
+    _fillTopics(row) {
+        const current = row.topic.value;
+        row.topic.empty();
+        const topics = this._topics(this.subjectSelect.value);
+        row.topic.createEl('option', { attr: { value: '' }, text: topics.length ? 'Topic' : 'No topic notes' });
+        topics.forEach(name => row.topic.createEl('option', { attr: { value: name }, text: name }));
+        if (topics.includes(current)) row.topic.value = current;
     }
     _addErrorRow() {
-        const rowEl = this.errorRowsEl.createEl('div', { cls: 'hr-revision-error-row' });
-        const subject = rowEl.createEl('select', { attr: { 'aria-label': 'Subject' } });
-        const otherSubject = rowEl.createEl('input', {
-            attr: { type: 'text', placeholder: 'Enter subject folder name' },
-        });
-        otherSubject.setAttribute('aria-label', 'Custom subject folder');
-        otherSubject.addClass('hr-revision-other-subject');
-        const topicListId = `hr-revision-topics-${Date.now()}-${this.errorRows.length}`;
-        const topicList = rowEl.createEl('datalist', { attr: { id: topicListId } });
-        const topic = rowEl.createEl('input', {
-            attr: { type: 'text', list: topicListId, placeholder: 'Topic (choose or type)' },
-        });
-        topic.setAttribute('aria-label', 'Error topic');
-        const subjectValue = () => subject.value === '__other__'
-            ? otherSubject.value.trim()
-            : subject.value;
-        const refreshTopics = () => {
-            topicList.empty();
-            this._topicsForSubject(subjectValue()).forEach(name =>
-                topicList.createEl('option', { attr: { value: name } }));
-        };
-        subject.addEventListener('change', () => {
-            otherSubject.classList.toggle('is-visible', subject.value === '__other__');
-            refreshTopics();
-        });
-        otherSubject.addEventListener('input', refreshTopics);
-        const type = rowEl.createEl('select', { attr: { 'aria-label': 'Mistake type' } });
-        [
-            ['knowledge', 'Knowledge'],
-            ['wrong term', 'Wrong term'],
-            ['method error', 'Method error'],
-            ['misread', 'Misread'],
-            ['timing', 'Timing'],
-        ].forEach(([value, label]) => type.createEl('option', { attr: { value }, text: label }));
-        const fix = rowEl.createEl('textarea', { attr: { rows: '2', placeholder: 'What did you get wrong, and what is the correction?' } });
-        fix.setAttribute('aria-label', 'Mistake and correction');
-        const remove = rowEl.createEl('button', { text: 'Remove' });
-        remove.setAttribute('type', 'button');
+        const rowEl = this.errorRowsEl.createDiv('hr-rev-card hr-revision-error-row');
+        const topic = rowEl.createEl('select', { cls: 'dropdown hr-rev-topic', attr: { 'aria-label': 'Topic' } });
+        const type = rowEl.createEl('select', { cls: 'dropdown hr-rev-type', attr: { 'aria-label': 'Mistake type' } });
+        [['knowledge', 'Knowledge'], ['wrong term', 'Wrong term'], ['method error', 'Method'], ['misread', 'Misread'], ['timing', 'Timing']]
+            .forEach(([value, label]) => type.createEl('option', { attr: { value }, text: label }));
+        const remove = rowEl.createEl('button', { cls: 'hr-rev-remove', text: '×', attr: { type: 'button', 'aria-label': 'Remove mistake' } });
+        const fix = rowEl.createEl('input', { cls: 'hr-rev-fix', attr: { type: 'text', placeholder: 'Correction', 'aria-label': 'Mistake and correction' } });
+        const row = { element: rowEl, topic, type, fix };
         remove.addEventListener('click', () => {
             if (this.errorRows.length <= 1) return;
-            this.errorRows = this.errorRows.filter(row => row.element !== rowEl);
+            this.errorRows = this.errorRows.filter(item => item !== row);
             rowEl.remove();
         });
-        this.errorRows.push({ element: rowEl, subject, otherSubject, subjectValue, topic, topicList, type, fix });
-        this._refreshSubjectOptions(this.errorRows[this.errorRows.length - 1]);
-    }
-    _refreshSubjectOptions(row) {
-        const current = row.subject.value;
-        row.subject.empty();
-        row.subject.createEl('option', { attr: { value: '' }, text: 'Choose subject' });
-        const subjects = this._subjectsForPath();
-        subjects.forEach(subject => row.subject.createEl('option', { attr: { value: subject }, text: subject }));
-        row.subject.createEl('option', { attr: { value: '__other__' }, text: 'Other…' });
-        if (subjects.includes(current)) row.subject.value = current;
-        else if (current && current !== '__other__') {
-            row.subject.value = '__other__';
-            row.otherSubject.value = current;
-        }
-        row.otherSubject.classList.toggle('is-visible', row.subject.value === '__other__');
-        this._refreshTopics(row);
-    }
-    _refreshTopics(row) {
-        row.topicList.empty();
-        this._topicsForSubject(row.subjectValue()).forEach(topic =>
-            row.topicList.createEl('option', { attr: { value: topic } }));
-    }
-    _refreshErrorSuggestions() {
-        this.errorRows.forEach(row => this._refreshSubjectOptions(row));
+        this.errorRows.push(row);
+        this._fillTopics(row);
     }
     _readErrors() {
+        const subject = this.subjectSelect.value;
         return this.errorRows.map(row => ({
-            subject: row.subjectValue(),
-            topic: row.topic.value.trim(),
+            subject,
+            topic: row.topic.value,
             type: row.type.value,
             fix: row.fix.value.trim(),
         }));
@@ -2027,54 +2083,54 @@ class RevisionScoreModal extends Modal {
         const completed = Number(this.completedInput.value);
         if (!Number.isSafeInteger(scored) || scored < 0
             || !Number.isSafeInteger(completed) || completed <= 0) {
-            this.statusEl.setText('Enter whole-number marks; completed marks must be greater than zero.');
+            this.statusEl.setText('Enter whole-number marks; total marks must be above zero.');
             return;
         }
         if (scored > completed) {
-            this.statusEl.setText('Marks scored cannot exceed marks completed.');
+            this.statusEl.setText('Marks scored cannot exceed total marks.');
             return;
         }
         const errors = scored < completed ? this._readErrors() : [];
-        if (scored < completed && (!errors.length || errors.some(error => !error.subject || !error.topic || !error.fix))) {
-            this.statusEl.setText('For an incomplete score, complete the subject, topic, and mistake/correction for each error entry.');
+        if (scored < completed && (!this.subjectSelect.value || errors.some(error => !error.topic || !error.fix))) {
+            this.statusEl.setText('Choose a subject, and a topic and correction for each mistake.');
             this.errorSection.addClass('is-visible');
             return;
         }
-        this.actions.querySelectorAll('button').forEach(button => { button.disabled = true; });
-        this.statusEl.setText(this.errorsSaved ? 'Saving score…' : 'Saving error log and score…');
+        const buttons = () => this.contentEl.querySelectorAll('button');
+        buttons().forEach(button => { button.disabled = true; });
+        this.statusEl.setText(this.errorsSaved ? 'Saving score…' : 'Saving…');
         let result;
         try {
             result = await this.plugin._saveRevisionScore({
-                scored, completed, errors, errorLogPath: this.errorLogPathInput.value,
+                scored, completed, errors,
                 skipScore: Boolean(this.scoreSaved),
                 skipErrors: Boolean(this.errorsSaved),
             });
         } catch (error) {
             console.error('[HabitRadar] unable to save revision score:', error);
             this.statusEl.setText('Could not save the revision score. Check the console for details.');
-            this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
+            buttons().forEach(button => { button.disabled = false; });
             return;
+        }
+        if (errors.length && result.errorsSaved && this.plugin.runState) {
+            this.plugin.runState.lastRevisionSubject = this.subjectSelect.value;
+            this.plugin._saveAll().catch(() => {});
         }
         if (result.scoreSaved) this.scoreSaved = true;
         if (result.errorsSaved) {
             this.errorsSaved = true;
-            this.scoredInput.disabled = true;
-            this.completedInput.disabled = true;
-            this.errorSection.querySelectorAll('input, select, textarea, button')
-                .forEach(element => { element.disabled = true; });
+            this.errorSection.querySelectorAll('input, select, button').forEach(element => { element.disabled = true; });
         }
-        if (result.scoreSaved) {
+        if (result.scoreSaved || result.errorsSaved) {
             this.scoredInput.disabled = true;
             this.completedInput.disabled = true;
         }
-        if (result.errorsSaved && result.scoreSaved) this.close();
-        else {
-            this.statusEl.setText(result.errorsSaved
-                ? 'Errors are saved, but the score was not. Retry to save the score without duplicating log entries.'
-                : 'Neither the score nor its errors were fully saved. Correct the issue and retry.');
-            this.saveButton.textContent = result.errorsSaved ? 'Retry score' : 'Retry save';
-            this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
-        }
+        if (result.errorsSaved && result.scoreSaved) { this.close(); return; }
+        this.statusEl.setText(result.errorsSaved
+            ? 'Mistakes are logged, but the score was not saved. Retry to save the score.'
+            : 'Nothing was saved. Correct the issue and retry.');
+        this.saveButton.textContent = 'Retry';
+        this.actions.querySelectorAll('button').forEach(button => { button.disabled = false; });
     }
 }
 
@@ -3282,7 +3338,8 @@ class HabitRadarPlugin extends Plugin {
             const chainMult = chainMultiplier(slot, idx);
             const isFinishing = liveState.slotsDoneToday.length >= h.timesPerDay;
             const comboBonus = this._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
-            const reward = applyCheckin(h, liveState, penalty, this._waterMultiplier(), chainMult, comboBonus, this._revisionMultiplier());
+            this._focusHabitPath(habits);
+            const reward = applyCheckin(h, liveState, penalty, this._waterMultiplier(), chainMult, comboBonus, this._revisionMultiplier(), this._focusMultiplier(h));
             const { earned, finished } = reward;
             const ok = await persistHabit(this.app, h.file, habitPersistPayload(h, liveState));
             if (!ok) {
@@ -3504,7 +3561,7 @@ class HabitRadarPlugin extends Plugin {
     }
     _openRevisionScoreModal() { new RevisionScoreModal(this.app, this).open(); }
     async _saveRevisionScore({
-                                 scored: score, completed: possible, errors, errorLogPath,
+                                 scored: score, completed: possible, errors,
                                  skipScore = false, skipErrors = false,
                              }) {
         if (!Number.isSafeInteger(score) || score < 0
@@ -3526,7 +3583,7 @@ class HabitRadarPlugin extends Plugin {
         }
 
         if (errors.length && !skipErrors) {
-            const logTemplate = String(errorLogPath || this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
+            const logTemplate = String(this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
             const subjectPlaceholder = '{subjectName}';
             if (!logTemplate || logTemplate.split('/').includes('..')
                 || (logTemplate.includes(subjectPlaceholder) && logTemplate.split(subjectPlaceholder).length !== 2)) {
@@ -3597,17 +3654,6 @@ class HabitRadarPlugin extends Plugin {
                 return { scoreSaved: false, errorsSaved: false };
             }
             errorsSaved = true;
-            const configuredPath = String(this.settings.revisionErrorLogPath || '').trim().replace(/^\/+/, '');
-            if (configuredPath !== logTemplate) {
-                const previousPath = this.settings.revisionErrorLogPath;
-                this.settings.revisionErrorLogPath = logTemplate;
-                try { await this.saveSettings(); }
-                catch (error) {
-                    this.settings.revisionErrorLogPath = previousPath;
-                    console.error('[HabitRadar] unable to save revision error-log path:', error);
-                    new Notice('Habit Radar: errors were logged, but the updated error-log path could not be saved in settings.');
-                }
-            }
         }
 
         if (!skipScore) {
@@ -3782,6 +3828,17 @@ class HabitRadarPlugin extends Plugin {
         return { active: mult > 1, value, mult, invalid };
     }
     _waterMultiplier() { return this._waterStatus().mult; }
+    // Chosen once a day so the bonus doesn't move to another habit mid-day.
+    _focusHabitPath(habits) {
+        const today = hrNow().format(DATE_FMT);
+        const stored = this.runState.focusHabit;
+        if (stored?.date === today || !habits) return stored?.date === today ? stored.path : null;
+        const path = pickFocusHabit(habits)?.file.path ?? null;
+        this.runState.focusHabit = { date: today, path };
+        this._saveAll().catch(error => console.error('[HabitRadar] unable to save focus habit:', error));
+        return path;
+    }
+    _focusMultiplier(h) { return this._focusHabitPath() === h.file.path ? FOCUS_MULTIPLIER : 1; }
 
     // Resolve the selected sub-habits against the loaded habit state for one date.
     _nonNegotiableStatus(habits) {
@@ -4172,8 +4229,6 @@ class HabitRadarPlugin extends Plugin {
                     : scheduledDays.length === 5 && [1, 2, 3, 4, 5].every(day => scheduledDays.includes(day)) ? 'Weekdays'
                         : scheduledDays.length === 2 && [0, 6].every(day => scheduledDays.includes(day)) ? 'Weekends'
                             : scheduledDays.map(day => WEEK_DAY_LABELS[day]).join(', ') || 'No scheduled days';
-                const previous = slots.slice(0, i).reverse().find(candidate =>
-                    candidate.days.some(day => slot.days.includes(day)));
                 const title = String(fm.title || file.basename);
                 const icon = String(fm.icon || '❓');
                 out.push({
@@ -4501,7 +4556,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
 
             new Setting(revision)
                 .setName('Revision error log path')
-                .setDesc('Vault-relative Markdown path or template. Use {subjectName} to write errors to each subject’s own log; topic suggestions come from subjects/{subjectName}/notes.')
+                .setDesc('Where mistakes are logged. Use {subjectName} for one log per subject folder; the score form lists those folders as subjects and the notes in each subject’s notes folder as topics.')
                 .addText(text => text
                     .setPlaceholder('subjects/{subjectName}/error log.md')
                     .setValue(this.plugin.settings.revisionErrorLogPath)
@@ -4660,9 +4715,8 @@ class HabitRadarSettingTab extends PluginSettingTab {
 
 
 /* ── Achievements (bundled for Obsidian mobile) ─────────────── */
-const VIEW_TYPE = 'habit-radar-achievements-graph';
+const LEGACY_GRAPH_VIEW = 'habit-radar-achievements-graph';
 const COL = { common:'#8b93a3', rare:'#2bb3c6', epic:'#8a5cff', legend:'#e0a92a' };
-const RAD = { common:8, rare:10, epic:12, legend:15 };
 const INT = { common:0, rare:1, epic:2, legend:3 };
 const KICK = { common:'Achievement Unlocked', rare:'Rare', epic:'Epic', legend:'Legendary' };
 const MOTION = typeof window.matchMedia !== 'function'
@@ -4674,35 +4728,65 @@ const SOUND = true;
 //     waterBonusDays, streakRestored, srBacklogCleared,
 //     habits:[{name,streak}], nonNegotiables:[{streak}] }
 const REGISTRY = [
-    { id:'first-light', label:'First Light', desc:'Your first check-in', rarity:'common', branch:'root', tier:0, requires:[], check:s=>s.totalChecks>=1||s.hasHistoricalCompletion===true },
-    { id:'kindling', label:'Kindling', desc:'7-day streak on any habit', rarity:'common', branch:'con', tier:1, requires:['first-light'], check:s=>s.maxStreak>=7 },
-    { id:'on-fire', label:'On Fire', desc:'30-day streak on any habit', rarity:'rare', branch:'con', tier:2, requires:['kindling'], check:s=>s.maxStreak>=30 },
-    { id:'relentless', label:'Relentless', desc:'100-day streak on any habit', rarity:'epic', branch:'con', tier:3, requires:['on-fire'], check:s=>s.maxStreak>=100 },
-    { id:'unbreakable', label:'Unbreakable', desc:'365-day streak on any habit', rarity:'legend', branch:'con', tier:4, requires:['relentless'], check:s=>s.maxStreak>=365 },
-    { id:'perfect-storm', label:'Perfect Storm', desc:'Every habit at a 30-day streak at once', rarity:'legend', branch:'con', tier:3, requires:['on-fire'], check:s=>s.habits&&s.habits.length>0&&s.habits.every(h=>h.streak>=30) },
-    { id:'apprentice', label:'Apprentice', desc:'Reach level 10', rarity:'common', branch:'mas', tier:1, requires:['first-light'], check:s=>s.level>=10 },
-    { id:'seasoned', label:'Seasoned', desc:'Reach level 25', rarity:'rare', branch:'mas', tier:2, requires:['apprentice'], check:s=>s.level>=25 },
-    { id:'veteran', label:'Veteran', desc:'Reach level 50', rarity:'epic', branch:'mas', tier:3, requires:['seasoned'], check:s=>s.level>=50 },
-    { id:'ascendant', label:'Ascendant', desc:'Reach level 100', rarity:'legend', branch:'mas', tier:4, requires:['veteran'], check:s=>s.level>=100 },
-    { id:'dabbler', label:'Dabbler', desc:'Track 5 habits', rarity:'common', branch:'bre', tier:1, requires:['first-light'], check:s=>s.habits&&s.habits.length>=5 },
-    { id:'well-rounded', label:'Well-Rounded', desc:'8 habits, each on a 7-day streak', rarity:'rare', branch:'bre', tier:2, requires:['dabbler'], check:s=>s.habits&&s.habits.length>=8&&s.habits.every(h=>h.streak>=7) },
-    { id:'full-house', label:'Full House', desc:'Every habit completed daily, 30 days running', rarity:'epic', branch:'bre', tier:3, requires:['well-rounded'], check:s=>s.fullHouseStreak>=30 },
-    { id:'grand-slam', label:'Grand Slam', desc:'A perfect calendar month, no gaps', rarity:'legend', branch:'bre', tier:4, requires:['full-house'], check:s=>s.perfectMonth===true },
-    { id:'line-sand', label:'Line in the Sand', desc:'Set your first non-negotiable', rarity:'common', branch:'dis', tier:1, requires:['first-light'], check:s=>s.nonNegotiables&&s.nonNegotiables.length>=1 },
-    { id:'iron-month', label:'Iron Month', desc:'All non-negotiables held 30 days', rarity:'rare', branch:'dis', tier:2, requires:['line-sand'], check:s=>s.nonNegotiables&&s.nonNegotiables.length>0&&s.nonNegotiables.every(n=>n.streak>=30) },
-    { id:'immovable', label:'Immovable', desc:'180-day non-negotiable streak', rarity:'epic', branch:'dis', tier:3, requires:['iron-month'], check:s=>s.maxNonNegStreak>=180 },
-    { id:'sworn', label:'Sworn', desc:'365 days, no non-negotiable missed', rarity:'legend', branch:'dis', tier:4, requires:['immovable'], check:s=>s.nonNegotiables&&s.nonNegotiables.length>0&&s.nonNegotiables.every(n=>n.streak>=365) },
-    { id:'scribe', label:'Scribe', desc:'Attach your first reflection note to a habit', rarity:'common', branch:'vau', tier:1, requires:['first-light'], check:(s,v)=>v.reflectionNotes>=1 },
-    { id:'chronicler', label:'Chronicler', desc:'30-day daily-note streak', rarity:'rare', branch:'vau', tier:2, requires:['scribe'], check:(s,v)=>v.dailyNoteStreak>=30 },
-    { id:'cartographer', label:'Cartographer', desc:'100 internal links across the vault', rarity:'rare', branch:'vau', tier:1, requires:['first-light'], check:(s,v)=>v.links>=100 },
-    { id:'loremaster', label:'Loremaster', desc:'50 habit-reflection notes written', rarity:'epic', branch:'vau', tier:2, requires:['cartographer'], check:(s,v)=>v.reflectionNotes>=50 },
-    { id:'magnum-opus', label:'Magnum Opus', desc:'250,000 words across the vault', rarity:'legend', branch:'vau', tier:3, requires:['loremaster'], check:(s,v)=>v.words>=250000 },
-    { id:'hydrated', label:'Hydrated', desc:'Water-intake bonus hit 30 days', rarity:'rare', branch:'hid', tier:1, requires:['first-light'], hidden:true, check:s=>s.waterBonusDays>=30 },
-    { id:'phoenix', label:'Phoenix', desc:'Restore a broken streak within the grace window', rarity:'rare', branch:'hid', tier:1, requires:['first-light'], hidden:true, check:s=>s.streakRestored===true },
-    { id:'total-recall', label:'Total Recall', desc:'Clear a spaced-repetition review backlog', rarity:'rare', branch:'hid', tier:1, requires:['first-light'], hidden:true, check:s=>s.srBacklogCleared===true },
-    { id:'completionist', label:'Completionist', desc:'Unlock every other achievement', rarity:'legend', branch:'hid', tier:4, requires:['unbreakable','ascendant','grand-slam','sworn','magnum-opus'], hidden:true, check:null }
+    { id:'first-light', label:'First Light', desc:'Your first check-in', rarity:'common', requires:[], check:s=>s.totalChecks>=1||s.hasHistoricalCompletion===true },
+    { id:'kindling', label:'Kindling', desc:'7-day streak on any habit', rarity:'common', requires:['first-light'], check:s=>s.maxStreak>=7 },
+    { id:'on-fire', label:'On Fire', desc:'30-day streak on any habit', rarity:'rare', requires:['kindling'], check:s=>s.maxStreak>=30 },
+    { id:'relentless', label:'Relentless', desc:'100-day streak on any habit', rarity:'epic', requires:['on-fire'], check:s=>s.maxStreak>=100 },
+    { id:'unbreakable', label:'Unbreakable', desc:'365-day streak on any habit', rarity:'legend', requires:['relentless'], check:s=>s.maxStreak>=365 },
+    { id:'perfect-storm', label:'Perfect Storm', desc:'Every habit at a 30-day streak at once', rarity:'legend', requires:['on-fire'], check:s=>s.habits&&s.habits.length>0&&s.habits.every(h=>h.streak>=30) },
+    { id:'apprentice', label:'Apprentice', desc:'Reach level 10', rarity:'common', requires:['first-light'], check:s=>s.level>=10 },
+    { id:'seasoned', label:'Seasoned', desc:'Reach level 25', rarity:'rare', requires:['apprentice'], check:s=>s.level>=25 },
+    { id:'veteran', label:'Veteran', desc:'Reach level 50', rarity:'epic', requires:['seasoned'], check:s=>s.level>=50 },
+    { id:'ascendant', label:'Ascendant', desc:'Reach level 100', rarity:'legend', requires:['veteran'], check:s=>s.level>=100 },
+    { id:'dabbler', label:'Dabbler', desc:'Track 5 habits', rarity:'common', requires:['first-light'], check:s=>s.habits&&s.habits.length>=5 },
+    { id:'well-rounded', label:'Well-Rounded', desc:'8 habits, each on a 7-day streak', rarity:'rare', requires:['dabbler'], check:s=>s.habits&&s.habits.length>=8&&s.habits.every(h=>h.streak>=7) },
+    { id:'full-house', label:'Full House', desc:'Every habit completed daily, 30 days running', rarity:'epic', requires:['well-rounded'], check:s=>s.fullHouseStreak>=30 },
+    { id:'grand-slam', label:'Grand Slam', desc:'A perfect calendar month, no gaps', rarity:'legend', requires:['full-house'], check:s=>s.perfectMonth===true },
+    { id:'line-sand', label:'Line in the Sand', desc:'Set your first non-negotiable', rarity:'common', requires:['first-light'], check:s=>s.nonNegotiables&&s.nonNegotiables.length>=1 },
+    { id:'iron-month', label:'Iron Month', desc:'All non-negotiables held 30 days', rarity:'rare', requires:['line-sand'], check:s=>s.nonNegotiables&&s.nonNegotiables.length>0&&s.nonNegotiables.every(n=>n.streak>=30) },
+    { id:'immovable', label:'Immovable', desc:'180-day non-negotiable streak', rarity:'epic', requires:['iron-month'], check:s=>s.maxNonNegStreak>=180 },
+    { id:'sworn', label:'Sworn', desc:'365 days, no non-negotiable missed', rarity:'legend', requires:['immovable'], check:s=>s.nonNegotiables&&s.nonNegotiables.length>0&&s.nonNegotiables.every(n=>n.streak>=365) },
+    { id:'scribe', label:'Scribe', desc:'Attach your first reflection note to a habit', rarity:'common', requires:['first-light'], check:(s,v)=>v.reflectionNotes>=1 },
+    { id:'chronicler', label:'Chronicler', desc:'30-day daily-note streak', rarity:'rare', requires:['scribe'], check:(s,v)=>v.dailyNoteStreak>=30 },
+    { id:'cartographer', label:'Cartographer', desc:'100 internal links across the vault', rarity:'rare', requires:['first-light'], check:(s,v)=>v.links>=100 },
+    { id:'loremaster', label:'Loremaster', desc:'50 habit-reflection notes written', rarity:'epic', requires:['cartographer'], check:(s,v)=>v.reflectionNotes>=50 },
+    { id:'magnum-opus', label:'Magnum Opus', desc:'250,000 words across the vault', rarity:'legend', requires:['loremaster'], check:(s,v)=>v.words>=250000 },
+    { id:'hydrated', label:'Hydrated', desc:'Water-intake bonus hit 30 days', rarity:'rare', requires:['first-light'], hidden:true, check:s=>s.waterBonusDays>=30 },
+    { id:'phoenix', label:'Phoenix', desc:'Restore a broken streak within the grace window', rarity:'rare', requires:['first-light'], hidden:true, check:s=>s.streakRestored===true },
+    { id:'total-recall', label:'Total Recall', desc:'Clear a spaced-repetition review backlog', rarity:'rare', requires:['first-light'], hidden:true, check:s=>s.srBacklogCleared===true },
+    { id:'completionist', label:'Completionist', desc:'Unlock every other achievement', rarity:'legend', requires:['unbreakable','ascendant','grand-slam','sworn','magnum-opus'], hidden:true, check:null }
 ];
-const ANG = { con:-Math.PI/2, mas:-Math.PI/6, bre:Math.PI/6, dis:Math.PI/2, vau:5*Math.PI/6, hid:7*Math.PI/6, root:0 };
+// Current value and target for each achievement, for the progress bars.
+const nnMin = s => s.nonNegotiables?.length ? Math.min(...s.nonNegotiables.map(n => n.streak)) : 0;
+const habitMin = s => s.habits?.length ? Math.min(...s.habits.map(h => h.streak)) : 0;
+const GOALS = {
+    'first-light': s => [s.totalChecks >= 1 || s.hasHistoricalCompletion ? 1 : 0, 1],
+    'kindling': s => [s.maxStreak, 7],
+    'on-fire': s => [s.maxStreak, 30],
+    'relentless': s => [s.maxStreak, 100],
+    'unbreakable': s => [s.maxStreak, 365],
+    'perfect-storm': s => [habitMin(s), 30],
+    'apprentice': s => [s.level, 10],
+    'seasoned': s => [s.level, 25],
+    'veteran': s => [s.level, 50],
+    'ascendant': s => [s.level, 100],
+    'dabbler': s => [s.habits?.length || 0, 5],
+    'well-rounded': s => [(s.habits || []).filter(h => h.streak >= 7).length, Math.max(8, s.habits?.length || 0)],
+    'full-house': s => [s.fullHouseStreak, 30],
+    'grand-slam': s => [s.perfectMonth ? 1 : 0, 1],
+    'line-sand': s => [s.nonNegotiables?.length || 0, 1],
+    'iron-month': s => [nnMin(s), 30],
+    'immovable': s => [s.maxNonNegStreak, 180],
+    'sworn': s => [nnMin(s), 365],
+    'scribe': (s, v) => [v.reflectionNotes, 1],
+    'chronicler': (s, v) => [v.dailyNoteStreak, 30],
+    'cartographer': (s, v) => [v.links, 100],
+    'loremaster': (s, v) => [v.reflectionNotes, 50],
+    'magnum-opus': (s, v) => [v.words, 250000],
+    'hydrated': s => [s.waterBonusDays, 30],
+    'phoenix': s => [s.streakRestored ? 1 : 0, 1],
+    'total-recall': s => [s.srBacklogCleared ? 1 : 0, 1],
+};
 const ICON = {
     common:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
     rare:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 4 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 .5 1.5 1.5 2 3-1z"/></svg>',
@@ -4727,15 +4811,6 @@ const CSS = `
 .hra-desc{font-size:12px;color:var(--text-muted);line-height:1.35;margin-top:2px}
 .hra-fx{position:fixed;inset:0;pointer-events:none;z-index:9998;overflow:hidden}
 .hra-wave{position:absolute;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;-webkit-mask:radial-gradient(circle,transparent 50%,#000 57%,#000 82%,transparent 87%);mask:radial-gradient(circle,transparent 50%,#000 57%,#000 82%,transparent 87%)}
-.hra-graph-view{padding:0 !important;position:relative;overflow:hidden}
-.hra-graph-view svg{width:100%;height:100%;display:block;cursor:grab;background:var(--background-primary)}
-.hra-graph-view svg.drag{cursor:grabbing}
-.hra-graph-view line{stroke:var(--background-modifier-border)}
-.hra-graph-view line.on{stroke:var(--text-faint)}
-.hra-graph-view text{fill:var(--text-muted);font-size:11px;text-anchor:middle;pointer-events:none;user-select:none}
-.hra-graph-view circle{cursor:pointer}
-.hra-legend{position:absolute;bottom:10px;left:12px;display:flex;gap:12px;font-size:12px;color:var(--text-muted);pointer-events:none}
-.hra-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
 `;
 
 // ---- audio (original bell fanfare) ----
@@ -4745,62 +4820,6 @@ function tone(ac,freq,t0,dur,peak,type){const o=ac.createOscillator(),g=ac.creat
 function noise(ac,t0,dur,peak,hp){const src=ac.createBufferSource(),b=ac.createBuffer(1,ac.sampleRate*dur,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);src.buffer=b;const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=hp||4000;const g=ac.createGain();g.gain.setValueAtTime(peak,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);src.connect(f).connect(g).connect(ac.master);src.start(t0);src.stop(t0+dur);}
 const NOTE = {C2:65.41,C3:130.81,C4:261.63,E4:329.63,G4:392,C5:523.25,G5:783.99,C6:1046.5,E6:1318.51,G6:1567.98,C7:2093};
 
-class AchievementGraphView extends ItemView {
-    constructor(leaf, ach){ super(leaf); this.ach = ach; }
-    getViewType(){ return VIEW_TYPE; }
-    getDisplayText(){ return 'Achievements'; }
-    getIcon(){ return 'trophy'; }
-    async onOpen(){ this.build(); }
-    async onClose(){ if(this.raf) cancelAnimationFrame(this.raf); }
-    refresh(){ if(this.paint) this.paint(); }
-    build(){
-        const host=this.contentEl; host.empty(); host.addClass('hra-graph-view');
-        const svg=host.createSvg('svg'), g=svg.createSvg('g');
-        const legend=host.createDiv('hra-legend');
-        ['common','rare','epic','legend'].forEach(r=>{const s=legend.createSpan();const swatch=s.createEl('i');swatch.style.background=COL[r];s.appendText(r[0].toUpperCase()+r.slice(1));});
-        const CX=440,CY=330;
-        const nodes=REGISTRY.map(a=>{const ang=ANG[a.branch]+(Math.random()-.5)*.5,r=a.tier*98;return {a,x:CX+Math.cos(ang)*r+(Math.random()-.5)*20,y:CY+Math.sin(ang)*r+(Math.random()-.5)*20,vx:0,vy:0,fx:null,fy:null};});
-        const map={}; nodes.forEach(n=>map[n.a.id]=n);
-        const links=[]; nodes.forEach(n=>n.a.requires.forEach(p=>{if(map[p])links.push({s:map[p],t:n});}));
-        const lineEls=links.map(()=>g.createSvg('line'));
-        const nodeEls=nodes.map(n=>{
-            const c=g.createSvg('circle'); c.setAttr('r',RAD[n.a.rarity]);
-            const t=g.createSvg('text');
-            c.addEventListener('pointerdown',e=>this.startDrag(e,n));
-            c.addEventListener('click',()=>{if(!this.moved){const u=this.ach.isUnlocked(n.a.id);new Notice((u?'\u2713 ':'\uD83D\uDD12 ')+n.a.label+' \u2014 '+(n.a.hidden&&!u?'hidden':n.a.desc));}});
-            return {c,t,n};
-        });
-        let tx=0,ty=0,scale=1;
-        const applyView=()=>g.setAttr('transform',`translate(${tx},${ty}) scale(${scale})`);
-        const toWorld=(cx,cy)=>({x:(cx-tx)/scale,y:(cy-ty)/scale});
-        this.paint=()=>{
-            links.forEach((l,i)=>lineEls[i].toggleClass('on',this.ach.isUnlocked(l.s.a.id)&&this.ach.isUnlocked(l.t.a.id)));
-            nodeEls.forEach(({c,t,n})=>{const u=this.ach.isUnlocked(n.a.id),col=COL[n.a.rarity];
-                t.setText(n.a.hidden&&!u?'???':n.a.label);
-                if(u){c.setAttr('fill',col);c.setAttr('stroke',col);c.setAttr('stroke-width',2);c.removeAttribute('stroke-dasharray');c.style.filter=`drop-shadow(0 0 6px ${col}aa)`;}
-                else{c.setAttr('fill','var(--background-modifier-border)');c.setAttr('stroke','var(--text-faint)');c.setAttr('stroke-width',1.5);c.setAttr('stroke-dasharray','3 3');c.style.filter='none';}});
-        };
-        const render=()=>{
-            links.forEach((l,i)=>{const e=lineEls[i];e.setAttr('x1',l.s.x);e.setAttr('y1',l.s.y);e.setAttr('x2',l.t.x);e.setAttr('y2',l.t.y);});
-            nodeEls.forEach(({c,t,n})=>{c.setAttr('cx',n.x);c.setAttr('cy',n.y);t.setAttr('x',n.x);t.setAttr('y',n.y+RAD[n.a.rarity]+13);});
-        };
-        const tick=()=>{
-            for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){const a=nodes[i],b=nodes[j];let dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy||.01,d=Math.sqrt(d2);const f=4200/d2;dx/=d;dy/=d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;}
-            links.forEach(l=>{let dx=l.t.x-l.s.x,dy=l.t.y-l.s.y,d=Math.hypot(dx,dy)||.01;const f=(d-96)*.02;dx/=d;dy/=d;l.s.vx+=dx*f;l.s.vy+=dy*f;l.t.vx-=dx*f;l.t.vy-=dy*f;});
-            nodes.forEach(n=>{n.vx+=(CX-n.x)*.004;n.vy+=(CY-n.y)*.004;if(n.fx!=null){n.x=n.fx;n.y=n.fy;n.vx=n.vy=0;}else{n.vx*=.86;n.vy*=.86;n.x+=n.vx;n.y+=n.vy;}});
-            render(); this.raf=requestAnimationFrame(tick);
-        };
-        this.startDrag=(e,n)=>{e.stopPropagation();this.dragN=n;this.moved=false;n.fx=n.x;n.fy=n.y;svg.setPointerCapture(e.pointerId);};
-        svg.addEventListener('pointerdown',e=>{if(this.dragN)return;this.panning=true;this.px=e.clientX;this.py=e.clientY;svg.addClass('drag');});
-        svg.addEventListener('pointermove',e=>{if(this.dragN){this.moved=true;const p=toWorld(e.clientX,e.clientY);this.dragN.fx=p.x;this.dragN.fy=p.y;}else if(this.panning){tx+=e.clientX-this.px;ty+=e.clientY-this.py;this.px=e.clientX;this.py=e.clientY;applyView();}});
-        window.addEventListener('pointerup',()=>{if(this.dragN){this.dragN.fx=this.dragN.fy=null;this.dragN=null;setTimeout(()=>this.moved=false,0);}this.panning=false;svg.removeClass('drag');});
-        svg.addEventListener('wheel',e=>{e.preventDefault();const f=e.deltaY<0?1.1:1/1.1;const w=toWorld(e.clientX,e.clientY);scale*=f;tx=e.clientX-w.x*scale;ty=e.clientY-w.y*scale;applyView();},{passive:false});
-        const fit=()=>{const W=host.clientWidth||800,H=host.clientHeight||600;scale=Math.min(W,H)/900;tx=W/2-CX*scale;ty=H/2-CY*scale;applyView();};
-        this.registerEvent(this.app.workspace.on('resize',fit));
-        requestAnimationFrame(()=>{fit();this.paint();render();tick();});
-    }
-}
-
 class Achievements {
     constructor(plugin){ this.plugin=plugin; this.app=plugin.app; this.unlocked={}; this.queue=[]; this.busy=false; }
 
@@ -4809,9 +4828,7 @@ class Achievements {
         this.styleEl=document.head.createEl('style',{text:CSS});
         this.fx=document.body.createDiv('hra-fx');
         this.wrap=document.body.createDiv('hra-wrap');
-        this.plugin.registerView(VIEW_TYPE, leaf=>new AchievementGraphView(leaf,this));
-        this.plugin.addRibbonIcon('trophy','Achievement graph',()=>this.openGraph());
-        this.plugin.addCommand({id:'open-achievement-graph',name:'Open achievement graph',callback:()=>this.openGraph()});
+        this.app.workspace.onLayoutReady(()=>this.app.workspace.detachLeavesOfType(LEGACY_GRAPH_VIEW));
         this.plugin.addCommand({id:'recheck-achievements',name:'Re-check achievements now',callback:async()=>{try{const s=this.plugin.buildAchievementSnapshot?await this.plugin.buildAchievementSnapshot():{};await this.evaluate(s);}catch(e){console.error('[HabitRadar] achievement recheck failed:',e);new Notice('Habit Radar: could not re-check achievements. See the developer console for details.');}}});
         ['create','modify','delete','rename'].forEach(event=>{
             this.plugin.registerEvent(this.app.vault.on(event,()=>{
@@ -4823,7 +4840,6 @@ class Achievements {
     }
     unload(){
         clearTimeout(this._vaultEvalTimer);
-        this.app.workspace.detachLeavesOfType(VIEW_TYPE);
         if(this.styleEl)this.styleEl.remove();
         if(this.fx)this.fx.remove();
         if(this.wrap)this.wrap.remove();
@@ -4860,13 +4876,7 @@ class Achievements {
         await this.plugin._saveAll();
     }
     isUnlocked(id){ return !!this.unlocked[id]; }
-    refreshViews(){ this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach(l=>l.view.refresh&&l.view.refresh()); }
-
-    async openGraph(){
-        const w=this.app.workspace; let leaf=w.getLeavesOfType(VIEW_TYPE)[0];
-        if(!leaf){ leaf=w.getLeaf(true); await leaf.setViewState({type:VIEW_TYPE,active:true}); }
-        w.revealLeaf(leaf);
-    }
+    refreshViews(){ this.plugin._refreshProgressViews?.(); }
 
     readVault(){
         if(!this._vaultSnapshot){
@@ -4957,8 +4967,8 @@ class Achievements {
         if(changed){
             try{await this.writeStore();}
             catch(error){this.unlocked=previous;throw error;}
+            this.refreshViews();
         }
-        this.refreshViews();
     }
 
     enqueue(a){ this.queue.push(a); if(!this.busy) this.next(); }
