@@ -5,7 +5,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 ## Features
 
 - Daily dashboard in the left sidebar with cooldown-aware check-ins; while cooldown is active, habit cards are hidden, cooldown settings are locked, and daily completion rings compare today with yesterday and a week ago.
-- Separate Statistics and Achievement Progress page, opened with a command, with current-month habit rankings, monthly level comparisons, a 20-week heatmap for every habit, and a progress bar for every achievement.
+- Separate Statistics and Achievement Progress page, opened with a command, with current-month habit rankings, monthly level comparisons, a habit-completion radar, and an achievement shelf.
 - Popup notifications for unlocked achievements and saved check-ins.
 - A daily focus habit: the scheduled habit with the lowest completion rate this month earns 1.5× XP on its check-ins today.
 - Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
@@ -152,11 +152,11 @@ habit: "[[habits/Read]]"
 ---
 ```
 
-The Statistics and Achievement Progress page shows a progress bar for each achievement, coloured by rarity, with unlocked ones listed last. Hidden achievements appear once they have progress; vault word totals count note bodies, excluding YAML frontmatter. Phoenix requires a real streak-restoration feature, and Total Recall requires an integration with a spaced-repetition plugin. Adapter plugins may report confirmed events through Obsidian workspace events: trigger `habit-radar:streak-restored` with a stable event ID only after restoring a streak; trigger `habit-radar:srs-backlog-cleared` with `(previousCount, remainingCount, eventId)` when a nonempty review backlog reaches zero. Habit Radar validates the SRS transition, deduplicates each achievement signal, persists it, and reevaluates achievements. These hooks do not implement streak restoration or an SRS adapter themselves.
+The Statistics and Achievement Progress page shows achievements as a scrollable shelf below the completion radar: unlocked ones first in their rarity colour with a ✓ badge, locked ones greyed out and filling up from the bottom, with a % progress badge. Tap one for its description and exact progress. Hidden achievements appear once they have progress; vault word totals count note bodies, excluding YAML frontmatter. Phoenix requires a real streak-restoration feature, and Total Recall requires an integration with a spaced-repetition plugin. Adapter plugins may report confirmed events through Obsidian workspace events: trigger `habit-radar:streak-restored` with a stable event ID only after restoring a streak; trigger `habit-radar:srs-backlog-cleared` with `(previousCount, remainingCount, eventId)` when a nonempty review backlog reaches zero. Habit Radar validates the SRS transition, deduplicates each achievement signal, persists it, and reevaluates achievements. These hooks do not implement streak restoration or an SRS adapter themselves.
 
 ## Statistics page
 
-Under **Habit breakdown**, each habit has a heatmap of the last 20 weeks, one column per week from Monday to Sunday: filled squares are completed days, red-tinted squares are scheduled days that were missed, faded squares are days the habit wasn't scheduled (or before its note existed), and today is outlined.
+**Habit completion** is a radar chart with one axis per habit, showing this month's completion rate as a percentage. The two previous months are drawn behind it as fainter dashed shapes, so you can see which habits are improving. Click a habit's name to open a heatmap of its last 3 weeks beside it (one column per week, Monday to Sunday): filled squares are completed days, red-tinted squares are missed scheduled days, faded squares are days it wasn't scheduled, and today is outlined. Click the name again to close it. The radar needs at least three habits.
 
 ## Focus habit
 

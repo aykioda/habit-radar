@@ -1158,14 +1158,13 @@ function xpBarData(before, after, earned) {
     };
 }
 
-// One cell per day for the last HEATMAP_WEEKS weeks, one column per week (Mon–Sun).
-const HEATMAP_WEEKS = 20;
-function buildHeatmap(container, habit) {
+// One cell per day for the last `weeks` weeks, one column per week (Mon–Sun).
+function buildHeatmap(container, habit, weeks = 3) {
     const today = hrNow().startOf('day');
-    const start = today.clone().startOf('isoWeek').subtract(HEATMAP_WEEKS - 1, 'weeks');
+    const start = today.clone().startOf('isoWeek').subtract(weeks - 1, 'weeks');
     const created = habit.file.stat?.ctime ? moment(habit.file.stat.ctime) : null;
-    const grid = container.createDiv({ cls: 'hr-heatmap', attr: { role: 'img', 'aria-label': `${habit.label}: last ${HEATMAP_WEEKS} weeks` } });
-    grid.style.setProperty('--hr-heat-weeks', HEATMAP_WEEKS);
+    const grid = container.createDiv({ cls: 'hr-heatmap', attr: { role: 'img', 'aria-label': `${habit.label}: last ${weeks} weeks` } });
+    grid.style.setProperty('--hr-heat-weeks', weeks);
     for (let day = start.clone(); day.isSameOrBefore(today.clone().endOf('isoWeek'), 'day'); day.add(1, 'day')) {
         const key = day.format(DATE_FMT);
         const state = day.isAfter(today, 'day') ? 'is-future'
@@ -1180,7 +1179,10 @@ function buildHeatmap(container, habit) {
 // Completion rate this month up to yesterday; on the 1st, last month instead.
 function monthRate(habit, today = hrNow().startOf('day')) {
     const end = today.clone().subtract(1, 'day');
-    const start = end.clone().startOf('month');
+    return rateBetween(habit, end.clone().startOf('month'), end);
+}
+
+function rateBetween(habit, start, end) {
     const created = habit.file.stat?.ctime ? moment(habit.file.stat.ctime).startOf('day') : null;
     let scheduled = 0, completed = 0;
     for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
@@ -1200,6 +1202,75 @@ function pickFocusHabit(habits) {
         .map(habit => ({ habit, ...monthRate(habit) }))
         .filter(item => item.scheduled > 0)
         .sort((a, b) => a.rate - b.rate || b.scheduled - a.scheduled || a.habit.label.localeCompare(b.habit.label))[0]?.habit ?? null;
+}
+
+// One axis per habit: this month's completion rate, with the two previous months as ghost shapes.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function buildCompletionRadar(container, stats) {
+    const W = 340, H = 320, cx = W / 2, cy = H / 2, R = 104;
+    const month = hrNow().startOf('month');
+    const past = [1, 2].map(back => {
+        const start = month.clone().subtract(back, 'months');
+        return stats.map(({ habit }) => rateBetween(habit, start, start.clone().endOf('month')).rate);
+    });
+    const angle = i => -Math.PI / 2 + i * 2 * Math.PI / stats.length;
+    const point = (i, r) => [cx + Math.cos(angle(i)) * r, cy + Math.sin(angle(i)) * r];
+    const wrap = container.createDiv('hr-radar');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Completion rate per habit this month');
+    wrap.appendChild(svg);
+    const add = (tag, attrs) => {
+        const el = document.createElementNS(SVG_NS, tag);
+        Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+        svg.appendChild(el);
+        return el;
+    };
+    [.25, .5, .75, 1].forEach(f => add('circle', { cx, cy, r: R * f, class: 'hr-radar-ring' }));
+    stats.forEach((_, i) => { const [x, y] = point(i, R); add('line', { x1: cx, y1: cy, x2: x, y2: y, class: 'hr-radar-axis' }); });
+    const shape = (rates, cls) => add('polygon', {
+        points: rates.map((rate, i) => point(i, R * Math.max(rate, .02)).map(n => n.toFixed(1)).join(',')).join(' '),
+        class: cls,
+    });
+    shape(past[1], 'hr-radar-ghost is-older');
+    shape(past[0], 'hr-radar-ghost');
+    shape(stats.map(item => item.rate), 'hr-radar-shape');
+    stats.forEach((item, i) => {
+        const [x, y] = point(i, R * Math.max(item.rate, .02));
+        add('circle', { cx: x, cy: y, r: 4.5, class: 'hr-radar-dot' });
+    });
+
+    let open = null;
+    stats.forEach((item, i) => {
+        const [x, y] = point(i, R + 34);
+        const label = wrap.createEl('button', { cls: 'hr-radar-label', attr: {
+            type: 'button', 'aria-expanded': 'false',
+            style: `left:${(x / W * 100).toFixed(2)}%;top:${(y / H * 100).toFixed(2)}%`,
+            title: `${item.completed}/${item.scheduled} scheduled days · last month ${Math.round(past[0][i] * 100)}%`,
+        } });
+        label.createSpan({ cls: 'hr-radar-value', text: `${Math.round(item.rate * 100)}` });
+        label.createSpan({ cls: 'hr-radar-name', text: `${item.habit.icon} ${item.habit.label}` });
+        label.addEventListener('click', () => {
+            const same = open?.label === label;
+            open?.pop.remove();
+            open?.label.setAttribute('aria-expanded', 'false');
+            open = null;
+            if (same) return;
+            const pop = wrap.createDiv('hr-radar-pop');
+            buildHeatmap(pop, item.habit, 3);
+            pop.createDiv({ cls: 'hr-radar-pop-note', text: `${item.completed}/${item.scheduled} days · best ${item.habit.streakBest}` });
+            const right = label.offsetLeft + label.offsetWidth / 2 + 4;
+            const fits = right + pop.offsetWidth <= wrap.clientWidth;
+            pop.style.left = `${fits ? right : Math.max(0, label.offsetLeft - label.offsetWidth / 2 - pop.offsetWidth - 4)}px`;
+            pop.style.top = `${Math.max(0, label.offsetTop - pop.offsetHeight / 2)}px`;
+            label.setAttribute('aria-expanded', 'true');
+            open = { label, pop };
+        });
+    });
+    const legend = container.createDiv('hr-radar-legend');
+    [['is-now', 'This month'], ['is-last', moment(month).subtract(1, 'month').format('MMM')], ['is-older', moment(month).subtract(2, 'months').format('MMM')]]
+        .forEach(([cls, text]) => { const item = legend.createSpan(); item.createEl('i', { cls }); item.appendText(text); });
 }
 
 function formatXPBreakdown(result) {
@@ -1562,18 +1633,12 @@ class HabitDashboardView extends ItemView {
             });
         }
 
-        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Habit breakdown' });
-        const breakdown = container.createEl('div', { cls: 'hr-habit-breakdown' });
-        if (!stats.length) breakdown.createEl('p', { cls: 'hr-stats-empty', text: 'No habits found.' });
-        [...stats].sort((a, b) => b.rate - a.rate).forEach(({ habit, scheduled, completed, rate }) => {
-            const row = breakdown.createEl('div', { cls: 'hr-breakdown-row' });
-            const details = row.createEl('div', { cls: 'hr-breakdown-details' });
-            details.createEl('strong', { text: `${habit.icon} ${habit.label}` });
-            details.createEl('span', { text: `${completed}/${scheduled} days · ${Math.round(rate * 100)}% · Lv ${habit.monthlyLevel} monthly / Lv ${habit.level} lifetime · ${habit.streakBest} best streak` });
-            const track = row.createEl('div', { cls: 'hr-breakdown-track' });
-            track.createEl('div', { attr: { style: `width:${(rate * 100).toFixed(1)}%` } });
-            buildHeatmap(row, habit);
-        });
+        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Habit completion' });
+        if (stats.length < 3) {
+            container.createEl('p', { cls: 'hr-stats-empty', text: 'The completion radar needs at least three habits.' });
+        } else {
+            buildCompletionRadar(container, stats);
+        }
     }
 
     _buildNonNegotiableSummary(container, habits) {
@@ -1829,7 +1894,7 @@ class HabitProgressView extends ItemView {
         const [vault, snapshot] = ach
             ? await Promise.all([ach.readVault(), this.plugin.buildAchievementSnapshot()]) : [null, null];
         if (sequence !== this._renderSequence) return;
-        container.createEl('h2', { text: 'Achievements' });
+        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Achievements' });
         if (!ach || !snapshot || !vault) {
             container.createEl('p', { cls: 'hr-stats-empty', text: 'Achievement progress is unavailable.' });
             return;
@@ -1837,7 +1902,9 @@ class HabitProgressView extends ItemView {
         const others = REGISTRY.filter(a => a.id !== 'completionist');
         const unlockedCount = REGISTRY.filter(a => ach.isUnlocked(a.id)).length;
         container.createEl('p', { cls: 'hr-stat-detail', text: `${unlockedCount} of ${REGISTRY.length} unlocked` });
-        const list = container.createDiv('hr-ach-list');
+        const shelf = container.createDiv('hr-trophies');
+        const row = shelf.createDiv('hr-trophy-row');
+        const detail = container.createDiv('hr-trophy-detail');
         const rows = REGISTRY.map(a => {
             const unlocked = ach.isUnlocked(a.id);
             const [value, target] = a.id === 'completionist'
@@ -1845,18 +1912,28 @@ class HabitProgressView extends ItemView {
                 : GOALS[a.id](snapshot, vault);
             const ratio = unlocked ? 1 : Math.max(0, Math.min(1, (Number(value) || 0) / target));
             return { a, unlocked, value: Number(value) || 0, target, ratio };
-        }).filter(row => !row.a.hidden || row.unlocked || row.ratio > 0);
-        rows.sort((x, y) => (x.unlocked - y.unlocked) || (y.ratio - x.ratio));
-        rows.forEach(({ a, unlocked, value, target, ratio }) => {
-            const row = list.createDiv(`hr-ach-row hr-ach-${a.rarity}${unlocked ? ' is-unlocked' : ''}`);
-            const head = row.createDiv('hr-ach-head');
-            head.createEl('strong', { text: `${unlocked ? '✓ ' : ''}${a.label}` });
-            head.createSpan({ cls: 'hr-ach-count', text: unlocked ? 'Unlocked'
-                : ratio >= 1 ? 'Unlocks on next check' : target === 1 ? 'Not yet'
-                    : `${value.toLocaleString()} / ${target.toLocaleString()}` });
-            row.createDiv({ cls: 'hr-ach-desc', text: a.desc });
-            row.createDiv('hr-breakdown-track').createDiv({ attr: { style: `width:${(ratio * 100).toFixed(1)}%` } });
+        }).filter(item => !item.a.hidden || item.unlocked || item.ratio > 0);
+        rows.sort((x, y) => (y.unlocked - x.unlocked) || (y.ratio - x.ratio));
+        const describe = ({ a, unlocked, value, target, ratio }) => `${a.label} — ${a.desc} · ${unlocked ? 'unlocked'
+            : ratio >= 1 ? 'unlocks on next check' : `${value.toLocaleString()} / ${target.toLocaleString()}`}`;
+        rows.forEach(item => {
+            const { a, unlocked, ratio } = item;
+            const tile = row.createEl('button', { cls: `hr-trophy hr-ach-${a.rarity}${unlocked ? ' is-unlocked' : ''}`,
+                attr: { type: 'button', 'aria-label': describe(item) } });
+            const icon = tile.createDiv('hr-trophy-icon');
+            icon.innerHTML = ICON[a.rarity];
+            if (!unlocked) icon.style.setProperty('--hr-trophy-fill', `${Math.round(ratio * 100)}%`);
+            tile.createSpan({ cls: 'hr-trophy-badge', text: unlocked ? '✓' : `${Math.floor(ratio * 100)}` });
+            tile.createSpan({ cls: 'hr-trophy-name', text: a.label });
+            tile.addEventListener('click', () => {
+                row.querySelectorAll('.is-selected').forEach(el => el.removeClass('is-selected'));
+                tile.addClass('is-selected');
+                detail.setText(describe(item));
+            });
         });
+        const more = shelf.createEl('button', { cls: 'hr-trophy-more', text: '»', attr: { type: 'button', 'aria-label': 'Scroll achievements' } });
+        more.addEventListener('click', () => row.scrollBy({ left: row.clientWidth * .8, behavior: 'smooth' }));
+        detail.setText('Tap an achievement for details. Badges show % progress.');
         container.createEl('p', {
             text: 'Reflection achievements count notes with habitReflection: true and a habit: [[Habit note]] property.',
             cls: 'setting-item-description',
