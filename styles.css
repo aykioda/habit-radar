@@ -75,80 +75,15 @@ body {
   box-sizing: border-box;
 }
 
-.hr-stats-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
-}
-
-.hr-stat-card {
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--hr-border);
-  border-radius: var(--hr-radius-card);
-  background: var(--hr-surface);
-}
-
-.hr-stat-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hr-stat-label,
 .hr-stat-detail {
   color: var(--hr-text-muted);
   font-size: var(--hr-fs-s);
-}
-
-.hr-stat-card strong {
-  overflow: hidden;
-  color: var(--hr-text);
-  font-size: var(--hr-fs-l);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .hr-stats-heading {
   margin: 16px 0 7px;
   color: var(--hr-text);
   font-size: var(--hr-fs-l);
-}
-
-.hr-level-history {
-  display: grid;
-  gap: 6px;
-}
-
-.hr-level-history-row {
-  display: grid;
-  grid-template-columns: 54px minmax(20px, 1fr) auto auto;
-  align-items: center;
-  gap: 7px;
-  min-height: 28px;
-}
-
-.hr-level-month,
-.hr-level-value {
-  color: var(--hr-text-muted);
-  font-size: var(--hr-fs-s);
-}
-
-.hr-level-value {
-  color: var(--hr-accent);
-}
-
-.hr-level-track {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--hr-track);
-}
-
-.hr-level-track > div {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--hr-accent);
 }
 
 .hr-stats-empty {
@@ -1203,8 +1138,6 @@ body {
 /* Cards */
 .hr-nn-summary,
 .hr-water-card,
-.hr-stat-card,
-.hr-level-history,
 .hr-daily-completion-card,
 .habit-inline-entry,
 .habit-subedit-section,
@@ -1216,8 +1149,6 @@ body {
 }
 .hr-nn-summary,
 .hr-water-card,
-.hr-stat-card,
-.hr-level-history,
 .habit-progress-scroll > .setting-item { padding: var(--hr-card-padding); }
 .hr-nn-summary,
 .hr-water-card,
@@ -1242,8 +1173,7 @@ body {
 .hr-nn-risk { grid-column: 3; grid-row: 1; font-size: var(--hr-fs-s); }
 .hr-nn-boxes { grid-column: 2 / -1; grid-row: 2; gap: 4px; }
 .hr-nn-box { height: 8px; }
-.hr-widget-progress,
-.hr-level-track { height: 6px; }
+.hr-widget-progress { height: 6px; }
 
 /* Buttons */
 .hr-water-add,
@@ -1515,20 +1445,6 @@ body .hra-desc { font-size: var(--hr-fs-m); }
 .hr-radar-label[aria-expanded="true"] { background: var(--hr-accent-soft); }
 .hr-radar-value { color: var(--hr-accent); font-size: var(--hr-fs-l); font-weight: 800; }
 .hr-radar-name { max-width: 92px; overflow: hidden; color: var(--hr-text-muted); font-size: var(--hr-fs-s); text-overflow: ellipsis; white-space: nowrap; }
-.hr-radar-pop {
-  position: absolute;
-  z-index: 2;
-  display: grid;
-  gap: 4px;
-  width: 56px;
-  padding: 5px;
-  border: 1px solid var(--hr-border);
-  border-radius: var(--hr-radius-control);
-  background: var(--background-primary);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
-}
-.hr-radar-pop .hr-heatmap { max-width: none; }
-.hr-radar-pop-note { color: var(--hr-text-muted); font-size: 9px; text-align: center; }
 .hr-radar-legend { display: flex; justify-content: center; gap: 14px; margin-top: 4px; color: var(--hr-text-muted); font-size: var(--hr-fs-s); }
 .hr-radar-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; }
 .hr-radar-legend i.is-now { background: color-mix(in srgb, #8a5cff 55%, transparent); border: 1px solid #8a5cff; }
@@ -1546,3 +1462,68 @@ body .hra-desc { font-size: var(--hr-fs-m); }
   font-weight: 800;
 }
 .hr-trophy-more.is-hidden { display: none; }
+
+/* ── Radar with a side panel for the selected habit ── */
+.hr-radar-layout { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hr-gap); }
+.hr-radar-layout > .hr-radar { flex: 1 1 240px; min-width: 0; margin: 0; }
+.hr-radar-side {
+  display: grid;
+  flex: 0 0 96px;
+  gap: 5px;
+  align-content: start;
+  min-height: 120px;
+  padding: 8px;
+  border: 1px solid var(--hr-border);
+  border-radius: var(--hr-radius-card);
+  background: var(--hr-card-bg);
+  box-sizing: border-box;
+}
+.hr-radar-side-title { overflow: hidden; color: var(--hr-text); font-size: var(--hr-fs-s); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.hr-radar-side-note, .hr-radar-hint { color: var(--hr-text-muted); font-size: 10px; line-height: 1.3; }
+.hr-radar-hint { align-self: center; text-align: center; }
+.hr-radar-label[aria-pressed="true"] { background: var(--hr-accent-soft); }
+
+/* ── Lifetime level bar ── */
+.hr-lifetime {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  margin: 0 0 var(--hr-gap);
+  padding: 12px var(--hr-card-padding);
+  border: 1px solid var(--hr-border);
+  border-radius: var(--hr-radius-card);
+  background: var(--hr-card-bg);
+  box-shadow: none;
+  color: var(--hr-text);
+  text-align: left;
+  cursor: pointer;
+}
+.hr-lifetime-head, .hr-lifetime-foot { display: flex; justify-content: space-between; align-items: baseline; gap: var(--hr-gap); }
+.hr-lifetime-label { color: var(--hr-text-muted); font-size: var(--hr-fs-s); text-transform: uppercase; letter-spacing: .06em; }
+.hr-lifetime-level { font-size: 22px; font-weight: 800; }
+.hr-lifetime-track { height: 14px; overflow: hidden; border-radius: 999px; background: var(--hr-track); }
+.hr-lifetime-track > div { height: 100%; border-radius: inherit; background: var(--hr-accent); transition: width .4s ease; }
+.hr-lifetime-foot { color: var(--hr-text-muted); font-size: var(--hr-fs-s); font-variant-numeric: tabular-nums; }
+.hr-lifetime[aria-expanded="true"] { border-color: color-mix(in srgb, var(--hr-accent) 45%, var(--hr-border)); }
+.hr-lifetime-breakdown { display: grid; gap: 6px; margin: 0 0 var(--hr-gap); padding: 0 4px; }
+.hr-lifetime-row { display: grid; grid-template-columns: minmax(0, 7em) minmax(30px, 1fr) 7.5em; align-items: center; gap: var(--hr-gap); }
+.hr-lifetime-name { overflow: hidden; color: var(--hr-text); font-size: var(--hr-fs-s); text-overflow: ellipsis; white-space: nowrap; }
+.hr-lifetime-share { height: 6px; overflow: hidden; border-radius: 999px; background: var(--hr-track); }
+.hr-lifetime-share > div { height: 100%; border-radius: inherit; background: var(--hr-accent); }
+.hr-lifetime-xp { text-align: right; color: var(--hr-text-muted); font-size: var(--hr-fs-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ── Last month recap (dashboard, first two days of a month) ── */
+.hr-recap {
+  margin: 16px 0 var(--hr-gap);
+  padding: var(--hr-card-padding);
+  border: 1px solid color-mix(in srgb, var(--hr-accent) 35%, var(--hr-border));
+  border-radius: var(--hr-radius-card);
+  background: var(--hr-card-bg);
+}
+.hr-recap-title { margin: 0 0 8px; color: var(--hr-text); font-size: var(--hr-fs-l); }
+.hr-recap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.hr-recap-stat { display: grid; gap: 2px; text-align: center; }
+.hr-recap-stat strong { color: var(--hr-text); font-size: 18px; font-weight: 800; }
+.hr-recap-stat span { color: var(--hr-text-muted); font-size: 10px; }
+.hr-recap-note { margin: 8px 0 0; color: var(--hr-text-muted); font-size: var(--hr-fs-s); }

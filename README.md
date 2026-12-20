@@ -5,7 +5,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 ## Features
 
 - Daily dashboard in the left sidebar with cooldown-aware check-ins; while cooldown is active, habit cards are hidden, cooldown settings are locked, and daily completion rings compare today with yesterday and a week ago.
-- Separate Statistics and Achievement Progress page, opened with a command, with current-month habit rankings, monthly level comparisons, a habit-completion radar, and an achievement shelf.
+- Separate Statistics and Achievement Progress page, opened with a command, with a lifetime level bar (tap it for each habit's share of the XP), a habit-completion radar, and an achievement shelf.
 - Popup notifications for unlocked achievements and saved check-ins.
 - A daily focus habit: the scheduled habit with the lowest completion rate this month earns 1.5× XP on its check-ins today.
 - Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
@@ -16,7 +16,8 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - An at-risk warning before cooldown starts, listing unfinished non-negotiables (with the XP at stake) and streaks that would break.
 - A **Check in habit…** command for checking in any available sub-habit from the command palette or a hotkey.
 - Per-habit and overall streaks and completion history.
-- Monthly XP and levels, with lifetime XP tracked separately.
+- Monthly XP and levels, with lifetime XP tracked separately. Each habit starts a new month with 10% of the monthly XP it earned the month before.
+- On the first two days of a month, a recap of the previous month at the bottom of the dashboard: level reached, monthly XP, completion rate, perfect days and best habit.
 - XP bonuses for streaks, water, chain progress, and daily habit-completion combos. Random rewards can also add XP.
 - Optional revision score tracking, with an XP bonus based on marks scored versus marks completed and integrated mistake logging.
 - Up to three non-negotiable sub-habits; missing a scheduled selection one hour after cooldown starts removes all monthly XP earned that day.
@@ -156,11 +157,13 @@ The Statistics and Achievement Progress page shows achievements as a scrollable 
 
 ## Statistics page
 
-**Habit completion** is a radar chart with one axis per habit, showing this month's completion rate as a percentage. The two previous months are drawn behind it as fainter dashed shapes, so you can see which habits are improving. Click a habit's name to open a heatmap of its last 3 weeks beside it (one column per week, Monday to Sunday): filled squares are completed days, red-tinted squares are missed scheduled days, faded squares are days it wasn't scheduled, and today is outlined. Click the name again to close it. The radar needs at least three habits.
+The page opens with a large **Lifetime level** bar showing the XP to the next level and this month's level. Tap it to list how much lifetime XP each habit has contributed.
+
+**Habit completion** is a radar chart with one axis per habit, showing this month's completion rate as a percentage (days before a habit's note existed aren't counted, and today counts once it's done). The two previous months are drawn behind it as fainter dashed shapes, so you can see which habits are improving. Tap a habit's name to show a heatmap of its last 3 weeks in the panel to the right of the radar (one column per week, Monday to Sunday): filled squares are completed days, red-tinted squares are missed scheduled days, faded squares are days it wasn't scheduled, and today is outlined. Tap the name again to clear it. The heatmap shows whether a day was fully completed; the number of sub-habits done isn't stored for past days. The radar needs at least three habits.
 
 ## Focus habit
 
-Each day, the scheduled habit with the lowest completion rate so far this month (up to yesterday; on the 1st, last month) becomes the focus habit. Its check-ins earn 1.5× their base and chain XP for the rest of the day, shown as **focus +X** in the check-in breakdown. The dashboard marks it with a **×1.5** badge, and the Statistics page's **Needs attention** card shows it. It's chosen once a day, so it doesn't switch mid-day as you catch up.
+Each day, the scheduled habit with the lowest completion rate so far this month (up to yesterday; on the 1st, last month) becomes the focus habit. Its check-ins earn 1.5× their base and chain XP for the rest of the day, shown as **focus +X** in the check-in breakdown. The dashboard marks it with a **×1.5** badge. It's chosen once a day, so it doesn't switch mid-day as you catch up.
 
 ## Protocol URL
 
