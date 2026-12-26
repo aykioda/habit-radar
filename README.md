@@ -5,7 +5,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 ## Features
 
 - Daily dashboard in the left sidebar with cooldown-aware check-ins; while cooldown is active, habit cards are hidden, cooldown settings are locked, and daily completion rings compare today with yesterday and a week ago.
-- Separate Statistics and Achievement Progress page, opened with a command, with a lifetime level bar (tap it for each habit's share of the XP), a habit-completion radar, and an achievement shelf.
+- Separate Statistics and Achievement Progress page, opened with a command, with a lifetime level bar (tap it for each habit's share of the XP), a habit-completion radar (with each habit's best streak and total reps), and an achievement shelf.
 - Popup notifications for unlocked achievements and saved check-ins.
 - A daily focus habit: the scheduled habit with the lowest completion rate this month earns 1.5× XP on its check-ins today.
 - Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
@@ -86,15 +86,15 @@ Times after `@` are optional; without one, the sub-habit is available any time. 
 
 ```yaml
 subHabits:
-  - Read | 07:30 | weekdays | term | cue: after coffee | 2min: 1 page | #slot-a1
-  - Long walk | chain | weekends | after: habits/Gym.md::slot-c3 | #slot-b2
+  - Read | 07:30 | weekdays | term | cue: after coffee | 2min: 1 page | #re
+  - Long walk | chain | weekends | after: habits/Gym.md::st | #lw
 ```
 
-The name comes first, then only the parts that differ from the defaults: the time (`07:30`, `07:00-08:00` or `chain`; omitted for any time), the days (`weekdays`, `weekends` or names such as `Mon, Wed`; omitted for every day), `term` or `break`, and `cue:`, `2min:`, `tap:` (the action) and `after:` (a sub-habit in another habit). The `#…` at the end is the sub-habit's stable ID. A `|` inside a value is written as `\|`. The sub-habit editor writes this format for you.
+The name comes first, then only the parts that differ from the defaults: the time (`07:30`, `07:00-08:00` or `chain`; omitted for any time), the days (`weekdays`, `weekends` or names such as `Mon, Wed`; omitted for every day), `term` or `break`, and `cue:`, `2min:`, `tap:` (the action) and `after:` (a sub-habit in another habit). The `#…` at the end is the sub-habit's stable ID, made from the name's initials (with a number added if two would clash). Long IDs from older versions are shortened once, together with every reference to them. A `|` inside a value is written as `\|`. The sub-habit editor writes this format for you.
 
 Older formats are still read and converted when the note loads: the short strings above, structured entries (`name:`, `time:`, `days:` …), and the `plannedTime`/`subAction` parallel arrays. IDs, today's progress, actions and chain prerequisites are kept.
 
-Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, expired daily slot markers, and daily XP older than yesterday are omitted. Monthly history is stored as one line per month, such as `2026-11 Lv4 8.3xp`. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
+Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, expired daily slot markers, and daily XP older than yesterday are omitted. `title` is only written when it differs from the file name. XP is stored as a total (`xp` for lifetime, `monthlyXp` for the current month), and levels are worked out from it; notes with the older `level`/`monthlyLevel` fields are converted when they load. Monthly history is stored as one line per month, such as `2026-11 37.3xp`. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
 
 ## Commands
 
