@@ -420,6 +420,17 @@ function habitScheduledOn(h, m) {
     return h.slotRecords.some(record => record.days.includes(m.day()) && slotModeActive(record.mode, onBreak));
 }
 
+function completionOn(habits, day) {
+    const key = day.format(DATE_FMT);
+    const scheduled = habits.filter(habit => habitScheduledOn(habit, day));
+    const completed = scheduled.filter(habit => habit.instanceSet.has(key)).length;
+    return {
+        scheduled: scheduled.length,
+        completed,
+        percent: scheduled.length ? Math.round(completed / scheduled.length * 100) : 0,
+    };
+}
+
 // Set from loaded habits: no fully completed day in over a week pauses cooldown.
 let _cooldownPaused = false;
 
@@ -573,6 +584,41 @@ function compactSlot(record) {
     };
 }
 
+// One line per sub-habit, e.g. "Read | 07:30 | weekdays | term | cue: after coffee | 2min: 1 page | #slot-a1".
+// The name always comes first; "|" inside a value is written as "\|".
+const SLOT_KEYS = { cue: 'cue', '2min': 'min', tap: 'action', after: 'dependsOn' };
+const escapeSlotText = value => String(value ?? '').replace(/\|/g, '\\|');
+
+function serializeSlot(slot) {
+    const parts = [escapeSlotText(slot.name)];
+    if (slot.time) parts.push(slot.time);
+    if (slot.days?.length) parts.push(slot.days);
+    if (slot.mode) parts.push(slot.mode);
+    for (const [key, field] of Object.entries(SLOT_KEYS)) {
+        if (slot[field]) parts.push(`${key}: ${escapeSlotText(slot[field])}`);
+    }
+    parts.push(`#${slot.id}`);
+    return parts.join(' | ');
+}
+
+function isSlotLine(text) {
+    return typeof text === 'string' && /(^|[^\\])\|/.test(text);
+}
+
+function parseSlotLine(text) {
+    const [name, ...segments] = text.split(/\s*(?<!\\)\|\s*/).map(part => part.replace(/\\\|/g, '|').trim());
+    const record = { id: '', name, time: 'any', days: [...WEEK_DAYS], action: '', dependsOn: '', mode: '', cue: '', min: '' };
+    for (const segment of segments) {
+        const keyed = segment.match(/^(cue|2min|tap|after):\s*(.*)$/i);
+        if (/^#\S+$/.test(segment)) record.id = segment.slice(1);
+        else if (keyed) record[SLOT_KEYS[keyed[1].toLowerCase()]] = keyed[2].trim();
+        else if (/^(term|break)$/i.test(segment)) record.mode = segment.toLowerCase();
+        else if (/^(any|chain|\d{1,2}:\d{2}(\s*-\s*\d{1,2}:\d{2})?)$/i.test(segment)) record.time = segment.toLowerCase().replace(/\s+/g, '');
+        else if (segment) record.days = normalizeSlotDays(segment);
+    }
+    return record;
+}
+
 function compactMonthlyHistory(history) {
     return normalizeMonthlyHistory(history).map(({ month, level, xp }) => `${month} Lv${level} ${xp}xp`);
 }
@@ -626,8 +672,13 @@ function slotRecords(fm) {
         || Array.isArray(fm.subDependsOn) || Array.isArray(fm.subHabitDays);
     if (source.some(item => item && typeof item === 'object' && !Array.isArray(item))
         || hasCompactStrings
+        || source.some(isSlotLine)
         || (fm.plannedTime == null && !hasLegacyMetadata && source.length)) {
         return source.map((sourceItem, index) => {
+            if (isSlotLine(sourceItem)) {
+                const record = parseSlotLine(sourceItem);
+                return { ...record, mode: normalizeSlotMode(record.mode), origin: index };
+            }
             if (typeof sourceItem === 'string') {
                 const mode = sourceItem.match(/\s+\[(weekdays|weekends)]\s*$/i)?.[1]?.toLowerCase() || 'all';
                 const withoutMode = sourceItem.replace(/\s+\[(weekdays|weekends)]\s*$/i, '');
@@ -930,15 +981,16 @@ async function ensureHabitFormat(app, file, fm, basename, backups) {
             let id = record.id || createSlotId();
             if (usedIds.has(id)) id = createSlotId();
             usedIds.add(id);
-            return compactSlot({ ...record, id });
+            return serializeSlot(compactSlot({ ...record, id }));
         });
+        const ids = [...usedIds];
         const isCanonical = Array.isArray(f.subHabits)
-            && f.subHabits.every(item => item && typeof item === 'object' && !Array.isArray(item))
+            && f.subHabits.every(isSlotLine)
             && !hasLegacyFields;
         if (!isCanonical || JSON.stringify(normalized) !== JSON.stringify(f.subHabits)) {
             const keyMap = new Map();
             oldSlots.forEach((slot, index) => {
-                const id = normalized[index]?.id;
+                const id = ids[index];
                 if (!id) return;
                 keyMap.set(slot.id, id);
                 keyMap.set(slot.raw ?? `${slot.type}${index}`, id);
@@ -1750,14 +1802,7 @@ class HabitDashboardView extends ItemView {
     }
 
     _completionForDate(habits, date) {
-        const dateKey = date.format(DATE_FMT);
-        const scheduled = habits.filter(habit => habitScheduledOn(habit, date));
-        const completed = scheduled.filter(habit => habit.instanceSet.has(dateKey)).length;
-        return {
-            scheduled: scheduled.length,
-            completed,
-            percent: scheduled.length ? Math.round(completed / scheduled.length * 100) : 0,
-        };
+        return completionOn(habits, date);
     }
 
     _buildStatistics(container, habits) {
@@ -2978,6 +3023,11 @@ class HabitRadarPlugin extends Plugin {
             await this.checkinSubHabit(params.habit, params.sub);
             if (params.open === '1') await this._openDashboard();
         });
+        // For other plugins: app.plugins.plugins['habit-radar'].api
+        this.api = {
+            version: 1,
+            getDailyCompletion: dates => this._dailyCompletion(dates),
+        };
         this._setupNonNegotiables();
         this._setupNudges();
         this._runDailyPython().catch(error => console.error('[HabitRadar] daily Python script check failed:', error));
@@ -3587,8 +3637,7 @@ class HabitRadarPlugin extends Plugin {
             const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
             const cachedDependencies = [
                 ...(Array.isArray(frontmatter.subDependsOn) ? frontmatter.subDependsOn : []),
-                ...(Array.isArray(frontmatter.subHabits) ? frontmatter.subHabits
-                    .filter(item => item && typeof item === 'object').map(item => item.dependsOn) : []),
+                ...slotRecords(frontmatter).map(record => record.dependsOn),
             ];
             if (!cachedDependencies.some(value => typeof value === 'string'
                 && (value.startsWith(filePrefix) || value.startsWith(folderPrefix)))) continue;
@@ -3597,10 +3646,10 @@ class HabitRadarPlugin extends Plugin {
                     return typeof value === 'string' ? movePath(value) : value;
                 };
                 if (Array.isArray(fm.subDependsOn)) fm.subDependsOn = fm.subDependsOn.map(rewrite);
-                if (Array.isArray(fm.subHabits)) {
-                    fm.subHabits = fm.subHabits.map(item => item && typeof item === 'object'
-                        ? { ...item, ...(item.dependsOn ? { dependsOn: rewrite(item.dependsOn) } : {}) }
-                        : item);
+                if (Array.isArray(fm.subHabits) && !Array.isArray(fm.plannedTime)) {
+                    fm.subHabits = slotRecords(fm).map(record => serializeSlot(compactSlot({
+                        ...record, id: record.id || createSlotId(), dependsOn: rewrite(record.dependsOn),
+                    })));
                 }
             });
             if (!ok) {
@@ -3794,7 +3843,7 @@ class HabitRadarPlugin extends Plugin {
         }
 
         const ok = await safeProcessFrontMatter(this.app, file, fm => {
-            fm.subHabits = definitions;
+            fm.subHabits = definitions.map(serializeSlot);
             delete fm.plannedTime;
             delete fm.subAction;
             delete fm.slotIds;
@@ -4293,6 +4342,18 @@ class HabitRadarPlugin extends Plugin {
                 new Notice('Habit Radar: could not check in.');
             });
         }).open();
+    }
+
+    // Completion for each YYYY-MM-DD date, the same numbers as the dashboard's daily ring.
+    async _dailyCompletion(dates) {
+        await this.metadataReady;
+        const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
+        const result = {};
+        for (const date of [dates].flat()) {
+            const day = moment(date, DATE_FMT, true);
+            if (day.isValid()) result[date] = completionOn(habits, day);
+        }
+        return result;
     }
 
     // ── Reflection and weekly review ───────────────────────────────

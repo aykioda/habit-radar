@@ -82,23 +82,17 @@ subHabits: [Read @07:30, Journal]
 ---
 ```
 
-Times after `@` are optional; without one, the sub-habit is available any time. For separate weekday/weekend routines, or for actions and cross-habit prerequisites, use structured entries:
+Times after `@` are optional; without one, the sub-habit is available any time. When a habit note is loaded, Habit Radar rewrites its sub-habits as one line each:
 
 ```yaml
 subHabits:
-  - name: Read
-    time: 07:30
-    days: weekdays
-  - name: Long walk
-    time: chain
-    days: weekends
+  - Read | 07:30 | weekdays | term | cue: after coffee | 2min: 1 page | #slot-a1
+  - Long walk | chain | weekends | after: habits/Gym.md::slot-c3 | #slot-b2
 ```
 
-Add `mode: term` or `mode: break` to make a sub-habit term-only or break-only; without `mode` it's active in both (see [Term break mode](#term-break-mode)).
+The name comes first, then only the parts that differ from the defaults: the time (`07:30`, `07:00-08:00` or `chain`; omitted for any time), the days (`weekdays`, `weekends` or names such as `Mon, Wed`; omitted for every day), `term` or `break`, and `cue:`, `2min:`, `tap:` (the action) and `after:` (a sub-habit in another habit). The `#…` at the end is the sub-habit's stable ID. A `|` inside a value is written as `\|`. The sub-habit editor writes this format for you.
 
-`days` can be day names such as `Mon, Wed, Fri`, or `weekdays` or `weekends`. Lists of weekday numbers from `0` (Sunday) through `6` (Saturday) are also accepted and are converted to names when the note is loaded. Omit `days` for every day, and omit `time` for any time. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
-
-When a habit note is loaded, older parallel-array sub-habit fields are automatically consolidated into the structured `subHabits` format above. Existing sub-habit IDs, completion progress, actions, and chain prerequisites are preserved.
+Older formats are still read and converted when the note loads: the short strings above, structured entries (`name:`, `time:`, `days:` …), and the `plannedTime`/`subAction` parallel arrays. IDs, today's progress, actions and chain prerequisites are kept.
 
 Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, expired daily slot markers, and daily XP older than yesterday are omitted. Monthly history is stored as one line per month, such as `2026-11 Lv4 8.3xp`. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
 
@@ -192,6 +186,12 @@ Each day, the scheduled habit with the lowest completion rate so far this month 
 **Weekly review.** **Create weekly review** creates a note such as `Reviews/2026-W52.md`. It contains each habit's completed and scheduled days for the week, overall rate, perfect days, forgiven days, the focus habit and identity votes, followed by three prompts. On Sunday from 18:00 a notice offers to create it; this can be turned off under **Settings → Reflection and review**.
 
 **One Line a Day.** If the [One Line a Day](https://github.com/aykioda/oneline-journal) plugin is enabled, the weekly review includes a **Journal** section with that week's morning and evening lines, with ⭐ on highlighted days. Turn it off with **Include One Line a Day** under **Settings → Reflection and review**.
+
+## For other plugins
+
+Habit Radar exposes a small API at `app.plugins.plugins['habit-radar'].api`:
+
+- `getDailyCompletion(dates)` takes one `YYYY-MM-DD` date or a list of them and resolves to `{ [date]: { scheduled, completed, percent } }`, the same numbers as the dashboard's daily completion ring. One Line a Day uses it to record `habit-completion`.
 
 ## Protocol URL
 
