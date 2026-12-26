@@ -1,6 +1,6 @@
 'use strict';
 
-const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, Modal, FuzzySuggestModal, TFile, moment, normalizePath } = require('obsidian');
+const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, Modal, FuzzySuggestModal, TFile, Menu, moment, normalizePath } = require('obsidian');
 
 function hrNow() { return moment(); }
 
@@ -1894,6 +1894,7 @@ class HabitDashboardView extends ItemView {
                 onPill: nextAllowed ? (segEl, e, host) => pressSlot(nextIdx, segEl, e, host) : null,
             });
             if (windDown) row.setAttribute('title', 'Wind-down habit: can be checked in during cooldown');
+            this._attachHabitMenu(row, h);
             entry.appendChild(row);
             if (!allDone && (h.slots.length > 1 || (h.slots[0]?.name && h.slots[0].name !== h.label)
                 || h.slots.some(slot => slot.min || slot.cue))) {
@@ -1950,6 +1951,43 @@ class HabitDashboardView extends ItemView {
             overdue: state === 'off-window',
             countdown: nextSlot && state !== 'active'
                 ? formatCountdown(getSlotState(nextSlot).minsUntilStart) : null,
+        });
+    }
+
+    // Right-click, or long-press on touch screens, opens a menu for the habit.
+    _attachHabitMenu(row, h) {
+        const show = position => {
+            const menu = new Menu();
+            menu.addItem(item => item.setTitle('Edit sub-habits').setIcon('pencil')
+                .onClick(() => this.plugin._editSubHabits(h.file.path)));
+            menu.addItem(item => item.setTitle('Open habit note').setIcon('file-text')
+                .onClick(() => openHabitFile(this.app, h.file)));
+            menu.addItem(item => item.setTitle('Reflect on this habit').setIcon('feather')
+                .onClick(() => this.plugin._createReflection(h)));
+            menu.showAtPosition(position);
+        };
+        row.addEventListener('contextmenu', event => {
+            event.preventDefault();
+            show({ x: event.clientX, y: event.clientY });
+        });
+        let timer = null;
+        const cancel = () => { clearTimeout(timer); timer = null; };
+        row.addEventListener('touchstart', event => {
+            const touch = event.touches[0];
+            cancel();
+            timer = setTimeout(() => {
+                timer = null;
+                row.dataset.longPress = '1';
+                show({ x: touch.clientX, y: touch.clientY });
+            }, 550);
+        }, { passive: true });
+        row.addEventListener('touchmove', cancel, { passive: true });
+        row.addEventListener('touchend', event => {
+            cancel();
+            if (row.dataset.longPress) {
+                delete row.dataset.longPress;
+                event.preventDefault();
+            }
         });
     }
 
@@ -2281,22 +2319,23 @@ class RevisionScoreModal extends Modal {
 
 // Edit each habit in its own collapsible section.
 class AllHabitsEditorModal extends Modal {
-    constructor(app, plugin, files, onSaved) {
+    constructor(app, plugin, files, onSaved, focusPath = null) {
         super(app);
         this.plugin = plugin;
         this.files  = files;
         this.onSaved = onSaved;
+        this.focusPath = focusPath;
     }
     onOpen() {
         this.modalEl.addClass('habit-subedit-modal-all');
-        this.contentEl.createEl('h2', { text: 'Edit sub-habits' });
-        this.sectionsEl = this.contentEl.createEl('div', { cls: 'habit-subedit-sections' });
-        this.sectionsEl.createEl('p', { text: 'Loading sub-habits…' });
-        this.saveStatus = this.contentEl.createEl('div', { cls: 'habit-subedit-page-status', text: 'Loading sub-habits…' });
+        this.contentEl.createEl('h2', { text: 'Sub-habits' });
+        this.columnsEl = this.contentEl.createDiv({ cls: 'hr-cols' });
+        this.columnsEl.createEl('p', { text: 'Loading sub-habits…' });
+        this.saveStatus = this.contentEl.createDiv({ cls: 'habit-subedit-page-status', text: 'Loading sub-habits…' });
         this.loadSections().catch(error => {
             console.error('[HabitRadar] unable to load sub-habit editor:', error);
-            this.sectionsEl.empty();
-            this.sectionsEl.createEl('p', { text: 'Could not load sub-habits. Check the console for details.' });
+            this.columnsEl.empty();
+            this.columnsEl.createEl('p', { text: 'Could not load sub-habits. Check the console for details.' });
             this.saveStatus.setText('Could not load sub-habits');
             new Notice('Habit Radar: could not load sub-habits.');
         });
@@ -2323,12 +2362,16 @@ class AllHabitsEditorModal extends Modal {
             await ensureHabitFormat(this.app, file, fm, file.basename, this.plugin.habitBackups);
             return fm;
         }));
-        this.sectionsEl.empty();
+        this.columnsEl.empty();
         this.editors = [];
         this._saveStates = new Map();
         this._identities = [...new Set(frontmatters.map(fm => String(fm.identity ?? '').trim()).filter(Boolean))].sort();
-        this.files.forEach((file, index) => this._buildSection(file, true, chainOptions, frontmatters[index]));
+        const identityList = this.contentEl.createEl('datalist', { attr: { id: 'hr-identities' } });
+        this._identities.forEach(value => { identityList.createEl('option').value = value; });
+        this.files.forEach((file, index) => this._buildColumn(file, chainOptions, frontmatters[index]));
         this.updateSaveStatus();
+        const focused = this.columnsEl.querySelector('.hr-col.is-focused');
+        focused?.scrollIntoView?.({ inline: 'start', block: 'nearest' });
     }
     setSaveState(file, state) {
         this._saveStates.set(file.path, state);
@@ -2344,44 +2387,71 @@ class AllHabitsEditorModal extends Modal {
         else if (states.includes('pending')) text = 'Unsaved changes…';
         this.saveStatus.setText(text);
     }
-    _buildIdentity(body, file, fm) {
-        const row = body.createEl('label', { cls: 'habit-subedit-chain habit-subedit-identity' });
-        row.createEl('span', { text: 'I am a…' });
-        const listId = `hr-identities-${this.files.indexOf(file)}`;
-        const input = row.createEl('input', { attr: { type: 'text', placeholder: 'identity (e.g. reader, athlete)', list: listId } });
-        const list = row.createEl('datalist', { attr: { id: listId } });
-        (this._identities || []).forEach(value => { list.createEl('option').value = value; });
-        input.value = String(fm.identity ?? '');
-        let timer = null;
-        input.oninput = () => {
-            clearTimeout(timer);
-            this.setSaveState(file, 'pending');
-            timer = setTimeout(async () => {
-                const value = input.value.trim().toLowerCase();
-                const ok = await safeProcessFrontMatter(this.app, file, f => {
-                    if (value) f.identity = value; else delete f.identity;
-                });
-                this.setSaveState(file, ok ? 'saved' : 'error');
-                if (ok) this.onSaved?.();
-            }, 600);
+    // Title, icon and identity are saved straight to the habit's frontmatter.
+    _buildHabitFields(col, file, fm) {
+        const head = col.createDiv({ cls: 'hr-col-head' });
+        const timers = {};
+        const field = (key, cls, placeholder, value, normalize = v => v.trim()) => {
+            const input = head.createEl('input', { cls, attr: { type: 'text', placeholder, 'aria-label': placeholder } });
+            input.value = value;
+            input.oninput = () => {
+                clearTimeout(timers[key]);
+                this.setSaveState(file, 'pending');
+                timers[key] = setTimeout(async () => {
+                    const next = normalize(input.value);
+                    const ok = await safeProcessFrontMatter(this.app, file, f => {
+                        if (next) f[key] = next; else delete f[key];
+                    });
+                    this.setSaveState(file, ok ? 'saved' : 'error');
+                    if (ok) this.onSaved?.();
+                }, 600);
+            };
+            return input;
         };
+        const top = head.createDiv({ cls: 'hr-col-title' });
+        top.appendChild(field('icon', 'hr-col-icon', 'Icon', String(fm.icon || '')));
+        top.appendChild(field('title', 'hr-col-name', 'Habit name', String(fm.title || file.basename)));
+        const identity = head.createEl('label', { cls: 'hr-col-identity' });
+        identity.createSpan({ text: 'I am a' });
+        const input = field('identity', '', 'reader, athlete…', String(fm.identity ?? ''), v => v.trim().toLowerCase());
+        input.setAttribute('list', 'hr-identities');
+        identity.appendChild(input);
     }
-    _buildSection(file, openByDefault, chainOptions, fm) {
-        const title = fm.title || file.basename;
-
-        const details = this.sectionsEl.createEl('details', { cls: 'habit-subedit-section' });
-        if (openByDefault) details.setAttribute('open', '');
-        details.createEl('summary', { text: `${fm.icon || '❓'} ${title}` });
-        const body = details.createEl('div', { cls: 'habit-subedit-section-body' });
-        this._buildIdentity(body, file, fm);
-
+    _buildColumn(file, chainOptions, fm) {
+        const col = this.columnsEl.createDiv({ cls: 'hr-col' + (file.path === this.focusPath ? ' is-focused' : '') });
+        this._buildHabitFields(col, file, fm);
+        const body = col.createDiv({ cls: 'hr-col-body' });
         const editor = new SubHabitEditor(this.app, this.plugin, file, body, () => this.onSaved?.(), chainOptions, fm, state => this.setSaveState(file, state));
         this.editors.push(editor);
         editor.mount();
     }
 }
 
-// Reusable sub-habit row editor.
+const TIME_KINDS = [['any', 'Any time'], ['at', 'At'], ['between', 'Between'], ['chain', 'After…']];
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+const cleanTime = value => {
+    const text = String(value ?? '').trim();
+    return isValidTime(text) ? padTime(text) : '';
+};
+const addMinutes = (time, minutes) => moment(time, 'HH:mm').add(minutes, 'minutes').format('HH:mm');
+
+function timeKind(time) {
+    const s = String(time || '').trim().toLowerCase();
+    if (!s || s === 'any') return 'any';
+    if (s === 'chain') return 'chain';
+    return s.includes('-') ? 'between' : 'at';
+}
+
+function daysLabel(days) {
+    const set = new Set(days);
+    if (set.size === 7) return 'Every day';
+    if (set.size === 5 && [1, 2, 3, 4, 5].every(d => set.has(d))) return 'Weekdays';
+    if (set.size === 2 && set.has(0) && set.has(6)) return 'Weekends';
+    return DAY_ORDER.filter(d => set.has(d)).map(d => WEEK_DAY_LABELS[d]).join(', ') || 'No days';
+}
+
+// One column of sub-habit cards: a summary line that opens into a grouped form.
 class SubHabitEditor {
     constructor(app, plugin, file, containerEl, onSaved, chainOptions = [], frontmatter = null, onSaveState = () => {}) {
         this.app = app;
@@ -2423,168 +2493,241 @@ class SubHabitEditor {
 
     render() {
         this.containerEl.empty();
-
-        const list = this.containerEl.createEl('div', { cls: 'habit-subedit-list' });
+        const list = this.containerEl.createDiv({ cls: 'hr-subs' });
         this.rows.forEach((row, i) => this.renderRow(list, row, i));
-
-        const controls = this.containerEl.createEl('div', { cls: 'habit-subedit-controls' });
-        const addBtn = controls.createEl('button', { text: '+ Add sub-habit' });
-        addBtn.onclick = () => {
+        const add = this.containerEl.createEl('button', { cls: 'hr-sub-add', text: '+ Add sub-habit' });
+        add.onclick = () => {
             this.rows.push({
-                origin: null,
-                id: createSlotId(),
-                name: '',
-                time: 'any',
-                days: [...WEEK_DAYS],
-                actionType: 'none',
-                actionValue: '',
-                dependsOn: '',
-                mode: '',
-                cue: '',
-                min: '',
+                origin: null, id: createSlotId(), name: '', time: 'any', days: [...WEEK_DAYS],
+                actionType: 'none', actionValue: '', dependsOn: '', mode: '', cue: '', min: '', open: true,
             });
             this.render();
             this.queueAutosave();
         };
-
         this.refreshValidity();
     }
 
+    _nnKey(row) { return `${this.file.path}::${row.id}`; }
+
+    _isNonNegotiable(row) {
+        return (this.plugin.settings.nonNegotiables || []).includes(this._nnKey(row));
+    }
+
+    async _setNonNegotiable(row, on) {
+        const current = (this.plugin.settings.nonNegotiables || []).filter(key => key !== this._nnKey(row));
+        if (on && current.length >= 3) {
+            new Notice('Habit Radar: choose no more than three non-negotiables.');
+            return false;
+        }
+        this.plugin.settings.nonNegotiables = on ? [...current, this._nnKey(row)] : current;
+        await this.plugin.saveSettings();
+        this.plugin._refreshDashboards();
+        this.plugin._refreshProgressViews?.();
+        return true;
+    }
+
+    _chainLabel(row) {
+        if (!row.dependsOn) return 'after the previous sub-habit';
+        const option = this.chainOptions.find(o => o.key === row.dependsOn);
+        return option ? `after ${option.habit} · ${option.name}` : 'after a missing sub-habit';
+    }
+
+    _summary(row) {
+        const kind = timeKind(row.time);
+        const parts = [kind === 'any' ? 'Any time' : kind === 'chain' ? `⛓ ${this._chainLabel(row)}` : row.time, daysLabel(row.days)];
+        if (row.mode === 'term') parts.push('term only');
+        if (row.mode === 'break') parts.push('break only');
+        if (row.cue) parts.push(`“${row.cue}”`);
+        if (row.min) parts.push('2′');
+        if (row.actionType !== 'none' && row.actionValue) parts.push(actionLabel(`${row.actionType}:`));
+        if (this._isNonNegotiable(row)) parts.push('🎯');
+        return parts.join(' · ');
+    }
+
     renderRow(list, row, i) {
-        const el = list.createEl('div', { cls: 'habit-subedit-row' });
+        const invalid = validateSlotTime(row.time) !== null || !row.days.length;
+        const card = list.createDiv({ cls: 'hr-sub' + (row.open ? ' is-open' : '') + (invalid ? ' is-invalid' : '') });
 
-        // Drag only the handle to keep text inputs selectable.
-        const handle = el.createEl('span', { cls: 'habit-subedit-handle', text: '⠿' });
-        handle.setAttribute('draggable', 'true');
-        handle.ondragstart = e => { this._dragFrom = i; e.dataTransfer.effectAllowed = 'move'; el.addClass('dragging'); };
-        handle.ondragend   = () => el.removeClass('dragging');
-        el.ondragover = e => { e.preventDefault(); el.addClass('drag-over'); };
-        el.ondragleave = () => el.removeClass('drag-over');
-        el.ondrop = e => {
-            e.preventDefault();
-            el.removeClass('drag-over');
-            this._moveRow(this._dragFrom, i);
-            this.queueAutosave();
+        const head = card.createDiv({ cls: 'hr-sub-head' });
+        if (Platform.isIosApp) {
+            const move = head.createDiv({ cls: 'hr-sub-move' });
+            [['↑', -1], ['↓', 1]].forEach(([text, step]) => {
+                const button = move.createEl('button', { text, attr: { 'aria-label': step < 0 ? 'Move up' : 'Move down' } });
+                button.disabled = i + step < 0 || i + step >= this.rows.length;
+                button.onclick = () => { this._moveRow(i, i + step); this.queueAutosave(); };
+            });
+        } else {
+            const handle = head.createSpan({ cls: 'hr-sub-handle', text: '⠿', attr: { draggable: 'true', 'aria-hidden': 'true' } });
+            handle.ondragstart = e => { this._dragFrom = i; e.dataTransfer.effectAllowed = 'move'; card.addClass('dragging'); };
+            handle.ondragend = () => card.removeClass('dragging');
+            card.ondragover = e => { e.preventDefault(); card.addClass('drag-over'); };
+            card.ondragleave = () => card.removeClass('drag-over');
+            card.ondrop = e => {
+                e.preventDefault();
+                card.removeClass('drag-over');
+                this._moveRow(this._dragFrom, i);
+                this.queueAutosave();
+            };
+        }
+        const toggle = head.createEl('button', { cls: 'hr-sub-toggle', attr: { 'aria-expanded': String(!!row.open) } });
+        const title = toggle.createDiv({ cls: 'hr-sub-name', text: row.name || 'Untitled sub-habit' });
+        const meta = toggle.createDiv({ cls: 'hr-sub-meta', text: this._summary(row) });
+        const refreshSummary = () => {
+            title.setText(row.name || 'Untitled sub-habit');
+            meta.setText(this._summary(row));
+            const bad = validateSlotTime(row.time) !== null || !row.days.length;
+            card.toggleClass('is-invalid', bad);
+        };
+        toggle.onclick = () => { row.open = !row.open; this.render(); };
+        if (!row.open) return;
+
+        const form = card.createDiv({ cls: 'hr-sub-form' });
+        const changed = () => { refreshSummary(); this.refreshValidity(); this.queueAutosave(); };
+        const group = label => {
+            const el = form.createDiv({ cls: 'hr-sub-group' });
+            el.createDiv({ cls: 'hr-sub-group-label', text: label });
+            return el;
+        };
+        const textInput = (parent, key, placeholder) => {
+            const input = parent.createEl('input', { cls: 'hr-sub-input', attr: { type: 'text', placeholder } });
+            input.value = row[key] || '';
+            input.oninput = () => { row[key] = input.value; changed(); };
+            return input;
         };
 
-        const top = el.createEl('div', { cls: 'habit-subedit-main' });
-        const name = top.createEl('input', { cls: 'habit-subedit-name', attr: { type: 'text', placeholder: 'name (optional)' } });
-        name.value = row.name;
-        name.oninput = () => { row.name = name.value; };
+        textInput(form, 'name', 'Sub-habit name').addClass('hr-sub-input-name');
 
-        const time = top.createEl('input', { cls: 'habit-subedit-time', attr: { type: 'text', placeholder: 'any / chain / 07:30 / 07:00-08:00' } });
-        time.value = row.time;
-
-        const del = top.createEl('button', { cls: 'habit-subedit-del', text: '✕' });
-        del.disabled = this.rows.length <= 1; // keep at least one sub-habit
-        del.onclick = () => { if (this.rows.length > 1) { this.rows.splice(i, 1); this.render(); this.queueAutosave(); } };
-
-        const err = el.createEl('div', { cls: 'habit-subedit-err' });
-        time.oninput = () => {
-            row.time = time.value;
-            const msg = validateSlotTime(time.value);
-            err.setText(msg || '');
-            time.toggleClass('habit-subedit-invalid', !!msg);
-            chainRow.style.display = time.value.trim().toLowerCase() === 'chain' ? '' : 'none';
-            this.refreshValidity();
-            this.queueAutosave();
-        };
-        const options = el.createEl('details', { cls: 'habit-subedit-extra' });
-        const optionsSummary = options.createEl('summary');
-        const summarize = () => optionsSummary.setText('Schedule, cue, actions and chain'
-            + (row.mode === 'term' ? ' · term only' : row.mode === 'break' ? ' · break only' : '')
-            + (row.min ? ' · 2′' : ''));
-        summarize();
-        [['cue', 'Cue', 'After I… / where (e.g. after coffee, at my desk)'],
-            ['min', '2-minute version', 'The smallest version (e.g. read 1 page)']].forEach(([field, label, placeholder]) => {
-            const line = options.createEl('label', { cls: 'habit-subedit-chain habit-subedit-text' });
-            line.createEl('span', { text: label });
-            const input = line.createEl('input', { attr: { type: 'text', placeholder } });
-            input.value = row[field] || '';
-            input.oninput = () => { row[field] = input.value; summarize(); this.queueAutosave(); };
-        });
-        const days = options.createEl('div', { cls: 'habit-subedit-days' });
-        const dayInputs = [];
-        WEEK_DAYS.forEach(day => {
-            const label = days.createEl('label', { cls: 'habit-subedit-day' });
-            const checkbox = label.createEl('input', { attr: { type: 'checkbox' } });
-            checkbox.checked = row.days.includes(day);
-            checkbox.setAttribute('aria-label', WEEK_DAY_LABELS[day]);
-            label.createEl('span', { text: WEEK_DAY_LABELS[day] });
-            dayInputs.push(checkbox);
-            checkbox.onchange = () => {
-                row.days = WEEK_DAYS.filter((_, index) => dayInputs[index].checked);
-                this.refreshValidity();
+        const when = group('When');
+        const kinds = when.createDiv({ cls: 'hr-seg', attr: { role: 'radiogroup' } });
+        const kind = timeKind(row.time);
+        TIME_KINDS.forEach(([value, text]) => {
+            const button = kinds.createEl('button', { cls: 'hr-seg-btn' + (kind === value ? ' is-active' : ''), text,
+                attr: { role: 'radio', 'aria-checked': String(kind === value) } });
+            button.onclick = () => {
+                if (value === kind) return;
+                const [first] = String(row.time).split('-');
+                const start = cleanTime(first) || '09:00';
+                const end = start >= '23:00' ? '23:59' : addMinutes(start, 60);
+                row.time = value === 'any' ? 'any' : value === 'chain' ? 'chain'
+                    : value === 'at' ? start : `${start}-${end}`;
+                if (value !== 'chain') row.dependsOn = '';
+                this.render();
                 this.queueAutosave();
             };
         });
-        const modeRow = options.createEl('div', { cls: 'habit-subedit-chain' });
-        modeRow.createEl('span', { text: 'Active in' });
-        const modeSelect = modeRow.createEl('select');
+        const timeRow = when.createDiv({ cls: 'hr-sub-line' });
+        const timeInput = value => {
+            const input = timeRow.createEl('input', { cls: 'hr-sub-time', attr: { type: 'time' } });
+            input.value = cleanTime(value);
+            return input;
+        };
+        if (kind === 'at') {
+            const at = timeInput(row.time);
+            at.onchange = () => { if (at.value) { row.time = at.value; changed(); } };
+        } else if (kind === 'between') {
+            const [from, to] = row.time.split('-');
+            const start = timeInput(from);
+            timeRow.createSpan({ text: 'to' });
+            const end = timeInput(to);
+            const err = when.createDiv({ cls: 'hr-sub-err', text: validateSlotTime(row.time) || '' });
+            const update = () => { row.time = `${start.value}-${end.value}`; err.setText(validateSlotTime(row.time) || ''); changed(); };
+            start.onchange = update;
+            end.onchange = update;
+        } else if (kind === 'chain') {
+            const dependency = timeRow.createEl('select', { cls: 'hr-sub-select' });
+            dependency.createEl('option', { text: 'The previous sub-habit here' }).value = '';
+            this.chainOptions
+                .filter(option => option.file.path !== this.file.path)
+                .forEach(option => {
+                    dependency.createEl('option', { text: `${option.icon} ${option.habit} · ${option.name}` }).value = option.key;
+                });
+            if (row.dependsOn && !this.chainOptions.some(option => option.key === row.dependsOn)) {
+                dependency.createEl('option', { text: `Missing: ${row.dependsOn}` }).value = row.dependsOn;
+            }
+            dependency.value = row.dependsOn || '';
+            dependency.onchange = () => { row.dependsOn = dependency.value; changed(); };
+        }
+
+        const days = when.createDiv({ cls: 'hr-days' });
+        const dayButtons = new Map();
+        DAY_ORDER.forEach(day => {
+            const button = days.createEl('button', { cls: 'hr-day', text: WEEK_DAY_LABELS[day].slice(0, 2),
+                attr: { 'aria-label': WEEK_DAY_LABELS[day] } });
+            dayButtons.set(day, button);
+            button.onclick = () => {
+                row.days = row.days.includes(day) ? row.days.filter(d => d !== day) : [...row.days, day].sort();
+                syncDays();
+                changed();
+            };
+        });
+        const presets = when.createDiv({ cls: 'hr-day-presets' });
+        [['Every day', WEEK_DAYS], ['Weekdays', [1, 2, 3, 4, 5]], ['Weekends', [0, 6]]].forEach(([text, value]) => {
+            presets.createEl('button', { cls: 'hr-chip-btn', text }).onclick = () => { row.days = [...value]; syncDays(); changed(); };
+        });
+        const syncDays = () => dayButtons.forEach((button, day) => {
+            button.toggleClass('is-active', row.days.includes(day));
+            button.setAttribute('aria-pressed', String(row.days.includes(day)));
+        });
+        syncDays();
+
+        const easier = group('Make it easier');
+        [['cue', 'Cue', 'after coffee, at my desk'], ['min', '2-minute', 'read 1 page']].forEach(([key, label, placeholder]) => {
+            const line = easier.createEl('label', { cls: 'hr-sub-line' });
+            line.createSpan({ cls: 'hr-sub-line-label', text: label });
+            textInput(line, key, placeholder);
+        });
+
+        const tap = group('On tap');
+        const actRow = tap.createDiv({ cls: 'hr-sub-line' });
+        const sel = actRow.createEl('select', { cls: 'hr-sub-select' });
+        [['none', 'Nothing'], ['url', 'Open website'], ['note', 'Open note'], ['cmd', 'Run command']].forEach(([v, t]) => {
+            sel.createEl('option', { text: t }).value = v;
+        });
+        sel.value = row.actionType || 'none';
+        const val = actRow.createEl('input', { cls: 'hr-sub-input', attr: { type: 'text' } });
+        val.value = row.actionValue || '';
+        val.oninput = () => { row.actionValue = val.value; changed(); };
+        const pick = actRow.createEl('button', { text: 'Pick…' });
+        pick.onclick = () => {
+            const done = value => { row.actionValue = value; val.value = value; changed(); };
+            if (row.actionType === 'note') new NoteSuggestModal(this.app, f => done(f.path.replace(/\.md$/i, ''))).open();
+            else if (row.actionType === 'cmd') new CommandSuggestModal(this.app, c => done(c.id)).open();
+        };
+        const syncAction = () => {
+            row.actionType = sel.value;
+            val.toggle(sel.value !== 'none');
+            val.placeholder = sel.value === 'url' ? 'https://…' : sel.value === 'note' ? 'Note name' : 'command-id';
+            pick.toggle(sel.value === 'note' || sel.value === 'cmd');
+        };
+        sel.onchange = () => { syncAction(); changed(); };
+        syncAction();
+
+        const advanced = group('Advanced');
+        const modeRow = advanced.createEl('label', { cls: 'hr-sub-line' });
+        modeRow.createSpan({ text: 'Active in' });
+        const modeSelect = modeRow.createEl('select', { cls: 'hr-sub-select' });
         [['', 'Term and break'], ['term', 'Term only'], ['break', 'Term break only']].forEach(([value, text]) => {
             modeSelect.createEl('option', { text }).value = value;
         });
         modeSelect.value = row.mode || '';
-        modeSelect.onchange = () => { row.mode = modeSelect.value; summarize(); this.queueAutosave(); };
-        const chainRow = options.createEl('div', { cls: 'habit-subedit-chain' });
-        chainRow.createEl('span', { text: 'Chain after' });
-        const dependency = chainRow.createEl('select');
-        const noDependency = dependency.createEl('option', { text: 'No other habit' });
-        noDependency.value = '';
-        this.chainOptions
-            .filter(option => option.file.path !== this.file.path)
-            .forEach(option => {
-                const choice = dependency.createEl('option', {
-                    text: `${option.icon} ${option.habit} · ${option.name} (${option.daysLabel})`,
-                });
-                choice.value = option.key;
-            });
-        if (row.dependsOn && !this.chainOptions.some(option => option.key === row.dependsOn)) {
-            const missing = dependency.createEl('option', { text: `Missing prerequisite: ${row.dependsOn}` });
-            missing.value = row.dependsOn;
-        }
-        dependency.value = row.dependsOn || '';
-        dependency.onchange = () => { row.dependsOn = dependency.value; this.queueAutosave(); };
-        chainRow.style.display = row.time.trim().toLowerCase() === 'chain' ? '' : 'none';
-
-        // Click-action: open a URL, an internal note, or run a command.
-        const actRow = options.createEl('div', { cls: 'habit-subedit-action' });
-        const sel = actRow.createEl('select');
-        [['none','No action'],['url','Website'],['note','Note'],['cmd','Command']].forEach(([v, t]) => {
-            const o = sel.createEl('option', { text: t }); o.value = v;
-        });
-        sel.value = row.actionType || 'none';
-
-        const val = actRow.createEl('input', { cls: 'habit-subedit-actval', attr: { type: 'text' } });
-        val.value = row.actionValue || '';
-        val.oninput = () => { row.actionValue = val.value; this.queueAutosave(); };
-
-        const pick = actRow.createEl('button', { text: 'Pick…' });
-        pick.onclick = () => {
-            if (row.actionType === 'note') {
-                new NoteSuggestModal(this.app, f => {
-                    row.actionValue = f.path.replace(/\.md$/i, '');
-                    val.value = row.actionValue;
-                    this.queueAutosave();
-                }).open();
-            } else if (row.actionType === 'cmd') {
-                new CommandSuggestModal(this.app, c => {
-                    row.actionValue = c.id;
-                    val.value = c.id;
-                    this.queueAutosave();
-                }).open();
-            }
+        modeSelect.onchange = () => { row.mode = modeSelect.value; changed(); };
+        const nnRow = advanced.createEl('label', { cls: 'hr-sub-line' });
+        const nn = nnRow.createEl('input', { attr: { type: 'checkbox' } });
+        nn.checked = this._isNonNegotiable(row);
+        nnRow.createSpan({ text: 'Non-negotiable 🎯 (up to three across all habits)' });
+        nn.onchange = async () => {
+            if (!(await this._setNonNegotiable(row, nn.checked))) nn.checked = !nn.checked;
+            refreshSummary();
         };
 
-        const syncAction = () => {
-            row.actionType = sel.value;
-            val.disabled = sel.value === 'none';
-            val.placeholder = sel.value === 'url' ? 'https://…' : sel.value === 'note' ? 'Note name' : sel.value === 'cmd' ? 'command-id' : '';
-            pick.style.display = (sel.value === 'note' || sel.value === 'cmd') ? '' : 'none';
+        const del = form.createEl('button', { cls: 'hr-sub-del mod-warning', text: 'Delete sub-habit' });
+        del.disabled = this.rows.length <= 1;
+        del.onclick = () => {
+            if (this.rows.length <= 1) return;
+            this.rows.splice(i, 1);
+            this.render();
+            this.queueAutosave();
         };
-        name.oninput = () => { row.name = name.value; this.queueAutosave(); };
-        sel.onchange = () => { syncAction(); this.queueAutosave(); };
-        syncAction();
     }
 
     _moveRow(from, to) {
@@ -3571,7 +3714,7 @@ class HabitRadarPlugin extends Plugin {
     // ── Sub-habit editor ───────────────────────────────────────────
     // Opens one modal listing every habit's sub-habits, each in its own
     // collapsible section (independent Save per habit).
-    async _editSubHabits() {
+    async _editSubHabits(focusPath = null) {
         await this.metadataReady;
         const folder = this.settings.habitFolder;
         const files = this.app.vault.getMarkdownFiles().filter(f => isInHabitFolder(f.path, folder));
@@ -3583,7 +3726,7 @@ class HabitRadarPlugin extends Plugin {
         });
         const modal = new AllHabitsEditorModal(this.app, this, files, () => {
             this._refreshDashboards();
-        });
+        }, focusPath);
         this._activeSubHabitEditor = modal;
         modal.open();
     }

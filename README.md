@@ -47,7 +47,16 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Run **Open Statistics and Achievement Progress** from the command palette to view habit performance, monthly levels, and achievement progress.
 4. Optionally configure water tracking, cooldown times, and non-negotiable sub-habits in plugin settings. Habit Radar uses the device's local timezone. Toggle Flex Mode from the **Toggle Flex Mode** command.
 
-Settings are grouped into foldable sections: Habits, Sub-habits, Term break, Reminders, Reflection and review, Water, Revision, Daily notes (shown when water or revision is on), and Automation. Water and revision show their options only when enabled. Use the **Edit sub-habits (all habits)** command (or **Open editor** under **Sub-habits**) to select any combination of days for each sub-habit; changes autosave, and a single status at the bottom of the editor reports save state. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit.
+Settings are grouped into foldable sections: Habits, Sub-habits, Term break, Reminders, Reflection and review, Water, Revision, Daily notes (shown when water or revision is on), and Automation. Water and revision show their options only when enabled. Use the **Edit sub-habits (all habits)** command, **Open editor** under **Sub-habits**, or right-click (long-press on touch screens) a habit on the dashboard and choose **Edit sub-habits**. Changes autosave, and one status line at the bottom reports save state.
+
+The editor shows each habit as a column; on a phone, swipe sideways between them. The top of each column holds the habit's icon, name and identity (**I am a…**). Each sub-habit is one line summarising its schedule, such as `07:30 · Weekdays · "after coffee" · 2′`. Tap it to edit:
+
+- **When:** **Any time**, **At** a time, **Between** two times, or **After…** another sub-habit (the previous one in the same habit, or one in another habit). Pick days with the day buttons or the **Every day**, **Weekdays** and **Weekends** presets.
+- **Make it easier:** the cue and the 2-minute version.
+- **On tap:** open a website or note, or run a command, when the sub-habit's name is tapped on the dashboard.
+- **Advanced:** term or break only, and whether it's one of your (up to three) non-negotiables.
+
+Reorder sub-habits by dragging the ⠿ handle; on iOS, use the ↑ and ↓ buttons.
 
 On desktop, **Daily Python script** can be set to a vault-relative or absolute `.py` path. The configured file runs once per day when the vault is open; **Run now** tests it immediately. Set **Python executable** if your interpreter is not available as `python3`.
 
@@ -172,7 +181,7 @@ Each day, the scheduled habit with the lowest completion rate so far this month 
 
 **Never miss twice.** Missing one scheduled day doesn't break a streak if you complete the next scheduled day. The dashboard marks a habit that's relying on this with a **don't miss twice** badge. Two misses in a row reset the streak. A habit can be forgiven at most once every 7 scheduled days, recorded as `graceUsed` in its note. Using a forgiven day unlocks the Phoenix achievement.
 
-**2-minute version.** Under **Schedule, cue, actions and chain** in the sub-habit editor, set a **2-minute version** (for example, *read 1 page*), saved as `min`. The sub-habit then gets a **2′** button next to its check-in button. It completes the sub-habit and keeps the streak, but earns base XP only, with no streak, water, revision, chain, focus, combo or random bonus. During a slump the 2′ button is highlighted.
+**2-minute version.** Under **Make it easier** in the sub-habit editor, set a **2-minute** version (for example, *read 1 page*), saved as `min`. The sub-habit then gets a **2′** button next to its check-in button. It completes the sub-habit and keeps the streak, but earns base XP only, with no streak, water, revision, chain, focus, combo or random bonus. During a slump the 2′ button is highlighted.
 
 **Cue.** Set a **Cue** for a sub-habit, such as *after coffee, at my desk*, saved as `cue`. It's shown under the sub-habit's name until it's done, in its reminder, and in **Check in habit…**.
 
