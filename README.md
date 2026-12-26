@@ -182,7 +182,7 @@ Each day, the scheduled habit with the lowest completion rate so far this month 
 
 **Weekly review.** **Create weekly review** creates a note such as `Reviews/2026-W52.md`. It contains each habit's completed and scheduled days for the week, overall rate, perfect days, forgiven days, the focus habit and identity votes, followed by three prompts. On Sunday from 18:00 a notice offers to create it; this can be turned off under **Settings → Reflection and review**.
 
-**One-line journal.** Set **One-line journal file** (for example `Journal/YYYY-MM-DD`; folders are literal and the file name is a date format) to add one summary line to that note whenever a weekly review is created. The line is set by **Journal line**, with the placeholders `{date}`, `{week}`, `{rate}`, `{perfect}` and `{review}`. The same line is never added twice.
+**One Line a Day.** If the [One Line a Day](https://github.com/aykioda/oneline-journal) plugin is enabled, the weekly review includes a **Journal** section with that week's morning and evening lines, with ⭐ on highlighted days. Turn it off with **Include One Line a Day** under **Settings → Reflection and review**.
 
 ## Protocol URL
 

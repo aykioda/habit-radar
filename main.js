@@ -61,9 +61,7 @@ const DEFAULT_SETTINGS = {
     reflectionFolder: 'Reflections',
     reviewFolder: 'Reviews',
     weeklyReviewReminder: true,
-    // Moment format for the one-line journal file, e.g. Journal/YYYY-MM-DD. Empty = off.
-    journalPath: '',
-    journalLine: '{date} · Habit review {week}: {rate}% done, {perfect} perfect days · [[{review}|review]]',
+    includeJournalInReview: true,
 };
 
 /* ── Required frontmatter defaults ──────────────────────────── */
@@ -2864,6 +2862,8 @@ class HabitRadarPlugin extends Plugin {
         delete this.settings.showSubHabitTimeline;
         delete this.settings.revisionScoredIncrement;
         delete this.settings.revisionCompletedIncrement;
+        delete this.settings.journalPath;
+        delete this.settings.journalLine;
         this.settings.flexModeActive = this.settings.flexModeActive === true;
         this.settings.nonNegotiables = [...new Set(
             (Array.isArray(this.settings.nonNegotiables) ? this.settings.nonNegotiables : [])
@@ -4243,6 +4243,7 @@ class HabitRadarPlugin extends Plugin {
         const graceDays = habits.filter(h => h.graceUsed && !moment(h.graceUsed, DATE_FMT).isBefore(start, 'day'));
         const focus = habits.find(h => h.file.path === this._focusHabitPath(habits));
         const votes = identityVotes(habits, start, last).filter(([, count]) => count > 0);
+        const journal = this._journalDays(start, last);
         const lines = [
             '---',
             'weeklyReview: true',
@@ -4258,6 +4259,8 @@ class HabitRadarPlugin extends Plugin {
                 + (graceDays.length ? ` · grace days used: ${graceDays.map(h => h.label).join(', ')}` : ''),
             ...(focus ? [`**Focus habit:** ${focus.icon} ${focus.label}`] : []),
             ...(votes.length ? [`**Votes:** ${votes.map(([identity, count]) => `${identity} ${count}`).join(' · ')}`] : []),
+            ...(journal.length ? ['', '## Journal', '', ...journal.map(entry => `- **${entry.day.format('ddd D')}**${entry.highlight ? ' ⭐' : ''}`
+                + [entry.morning && ` ☀️ ${entry.morning}`, entry.evening && ` 🌙 ${entry.evening}`].filter(Boolean).join(' ·'))] : []),
             '',
             '## What worked?',
             '',
@@ -4269,32 +4272,19 @@ class HabitRadarPlugin extends Plugin {
         await this._openOrCreate(path, lines.join('\n'));
         this.runState.weeklyReviewDone = key;
         await this._saveAll();
-        await this._appendJournalLine({ week: key, rate, perfect, review: path.replace(/\.md$/i, '') })
-            .catch(error => {
-                console.error('[HabitRadar] journal line failed:', error);
-                new Notice('Habit Radar: review created, but the journal line could not be added.');
-            });
     }
 
-    // Adds one line to the one-line journal file for today, if a journal path is set.
-    async _appendJournalLine(values) {
-        const template = String(this.settings.journalPath || '').trim();
-        if (!template) return;
-        const now = hrNow();
-        const parts = template.split('/');
-        const fileName = now.format(parts.pop());
-        let path = normalizeVaultPath([...parts, fileName].join('/'));
-        if (!/\.md$/i.test(path)) path += '.md';
-        const line = String(this.settings.journalLine || DEFAULT_SETTINGS.journalLine)
-            .replace(/\{(\w+)\}/g, (match, name) => name === 'date' ? now.format(DATE_FMT) : String(values[name] ?? match));
-        const file = this.app.vault.getAbstractFileByPath(path);
-        if (file) {
-            await this.app.vault.process(file, text => text.includes(line) ? text : `${text.replace(/\s*$/, '')}\n${line}\n`);
-            return;
+    // Morning and evening lines from the One Line a Day plugin, if it's enabled.
+    _journalDays(start, end) {
+        if (this.settings.includeJournalInReview === false) return [];
+        const store = this.app.plugins?.plugins?.['one-line-a-day']?.store;
+        if (!store?.ready || typeof store.get !== 'function') return [];
+        const days = [];
+        for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
+            const entry = store.get(day.format(DATE_FMT));
+            if (entry && (entry.morning || entry.evening)) days.push({ day: day.clone(), ...entry });
         }
-        const folder = path.split('/').slice(0, -1).join('/');
-        if (folder) await this._ensureFolder(folder);
-        await this.app.vault.create(path, `${line}\n`);
+        return days;
     }
 
     // Sunday from 18:00, once per week, until the review exists.
@@ -4843,8 +4833,8 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                 }));
 
-        const review = this.section('review', 'Reflection and review', st.journalPath ? 'Journal linked' : 'Reflections and weekly reviews');
-        const textSetting = (name, desc, key, placeholder, after) => new Setting(review)
+        const review = this.section('review', 'Reflection and review', 'Reflections and weekly reviews');
+        const textSetting = (name, desc, key, placeholder) => new Setting(review)
             .setName(name)
             .setDesc(desc)
             .addText(text => text
@@ -4853,7 +4843,6 @@ class HabitRadarSettingTab extends PluginSettingTab {
                 .onChange(async value => {
                     st[key] = value.trim();
                     await this.plugin.saveSettings();
-                    after?.();
                 }));
         textSetting('Reflection folder', 'Where "Reflect on habit…" creates notes. They count toward the Scribe and Loremaster achievements.',
             'reflectionFolder', 'Reflections');
@@ -4867,9 +4856,15 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     st.weeklyReviewReminder = value;
                     await this.plugin.saveSettings();
                 }));
-        textSetting('One-line journal file', 'Journal note to add a summary line to after each weekly review. Folders are literal and the file name is a date format, e.g. Journal/YYYY-MM-DD. Leave empty to turn off.',
-            'journalPath', 'Journal/YYYY-MM-DD');
-        textSetting('Journal line', 'Placeholders: {date}, {week}, {rate}, {perfect}, {review}.', 'journalLine', DEFAULT_SETTINGS.journalLine);
+        new Setting(review)
+            .setName('Include One Line a Day')
+            .setDesc('Add the week\'s morning and evening lines and highlights from the One Line a Day plugin to the weekly review, when that plugin is enabled.')
+            .addToggle(toggle => toggle
+                .setValue(st.includeJournalInReview !== false)
+                .onChange(async value => {
+                    st.includeJournalInReview = value;
+                    await this.plugin.saveSettings();
+                }));
 
         const water = this.section('water', 'Water', st.waterEnabled ? 'On' : 'Off');
         new Setting(water)
