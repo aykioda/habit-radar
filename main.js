@@ -1,6 +1,6 @@
 'use strict';
 
-const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, Modal, FuzzySuggestModal, TFile, moment } = require('obsidian');
+const { Plugin, PluginSettingTab, Setting, ItemView, Platform, Notice, Modal, FuzzySuggestModal, TFile, moment, normalizePath } = require('obsidian');
 
 function hrNow() { return moment(); }
 
@@ -58,6 +58,12 @@ const DEFAULT_SETTINGS = {
     atRiskWarningsEnabled: true,
     atRiskLeadMins: 30,
     openDashboardOnStartup: false,
+    reflectionFolder: 'Reflections',
+    reviewFolder: 'Reviews',
+    weeklyReviewReminder: true,
+    // Moment format for the one-line journal file, e.g. Journal/YYYY-MM-DD. Empty = off.
+    journalPath: '',
+    journalLine: '{date} · Habit review {week}: {rate}% done, {perfect} perfect days · [[{review}|review]]',
 };
 
 /* ── Required frontmatter defaults ──────────────────────────── */
@@ -89,6 +95,11 @@ const COMPACTABLE_FM_DEFAULTS = {
     verifiedChecks:     0,
 };
 // Bitmap fields need a date-dependent default and are handled in ensureHabitFormat.
+
+function normalizeVaultPath(path) {
+    const trimmed = String(path || '').trim().replace(/^\/+|\/+$/g, '');
+    return trimmed ? normalizePath(trimmed) : '';
+}
 
 /* ── Time validation ────────────────────────────────────────── */
 function isValidTime(str) {
@@ -169,18 +180,52 @@ function previousScheduledDate(dateStr, activeDays, lookback = 60) {
     return null;
 }
 
-// Display a streak only through today or the previous scheduled day.
-function currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, todayKey) {
+// One missed scheduled day is forgiven if the next is done ("never miss twice"),
+// at most once per GRACE_WINDOW scheduled days.
+const GRACE_WINDOW = 7;
+
+function graceAvailable(graceUsed, missedDay, activeDays) {
+    if (!graceUsed || !missedDay) return true;
+    let count = 0;
+    const cursor = moment(missedDay, DATE_FMT);
+    const used = moment(graceUsed, DATE_FMT);
+    for (let i = 0; i < 400 && cursor.isAfter(used, 'day'); i++) {
+        if (scheduledOn(activeDays, cursor)) count++;
+        if (count >= GRACE_WINDOW) return true;
+        cursor.subtract(1, 'day');
+    }
+    return false;
+}
+
+// The day that would be forgiven if the streak is to survive today, or null.
+function graceGap(lastCompletedDate, activeDays, todayKey, graceUsed) {
+    if (!lastCompletedDate) return null;
+    const prev = previousScheduledDate(todayKey, activeDays);
+    if (!prev || lastCompletedDate === prev) return null;
+    if (lastCompletedDate !== previousScheduledDate(prev, activeDays)) return null;
+    return graceAvailable(graceUsed, prev, activeDays) ? prev : null;
+}
+
+// Display a streak only through today or the previous scheduled day, or one
+// forgiven day earlier.
+function currentStreakDisplay(streakCurrent, lastCompletedDate, activeDays, todayKey, graceUsed = null) {
     if (!streakCurrent || !lastCompletedDate) return 0;
     if (lastCompletedDate === todayKey) return streakCurrent;
-    return lastCompletedDate === previousScheduledDate(todayKey, activeDays) ? streakCurrent : 0;
+    if (lastCompletedDate === previousScheduledDate(todayKey, activeDays)) return streakCurrent;
+    return graceGap(lastCompletedDate, activeDays, todayKey, graceUsed) ? streakCurrent : 0;
 }
 
 // Update the streak when all of today's slots are complete.
 function bumpStreakOnComplete(state, activeDays, todayKey) {
     if (state.lastCompletedDate === todayKey) return; // already counted today
     const prevScheduled = previousScheduledDate(todayKey, activeDays);
-    state.streakCurrent      = (state.lastCompletedDate === prevScheduled) ? state.streakCurrent + 1 : 1;
+    const forgiven = graceGap(state.lastCompletedDate, activeDays, todayKey, state.graceUsed);
+    if (state.lastCompletedDate === prevScheduled) state.streakCurrent += 1;
+    else if (forgiven && state.streakCurrent > 0) {
+        state.streakCurrent += 1;
+        state.graceUsed = forgiven;
+        state.graceRestored = true;
+    } else state.streakCurrent = 1;
     state.lastCompletedDate  = todayKey;
     state.streakBest         = Math.max(state.streakBest || 0, state.streakCurrent);
     state.totalCompletions   = (state.totalCompletions || 0) + 1;
@@ -525,6 +570,8 @@ function compactSlot(record) {
         ...(record.action ? { action: record.action } : {}),
         ...(record.dependsOn ? { dependsOn: record.dependsOn } : {}),
         ...(record.mode ? { mode: record.mode } : {}),
+        ...(record.cue ? { cue: record.cue } : {}),
+        ...(record.min ? { min: record.min } : {}),
     };
 }
 
@@ -552,6 +599,8 @@ function trimBitmap(hex, epoch) {
 // Shorten tracking properties in place; running it again changes nothing.
 function compactHabitFrontmatter(f) {
     if (Array.isArray(f.target) && WEEK_DAYS.every(day => f.target.map(Number).includes(day))) delete f.target;
+    if (!f.graceUsed) delete f.graceUsed;
+    if (!f.identity) delete f.identity;
     if ('monthlyHistory' in f) {
         const history = compactMonthlyHistory(f.monthlyHistory);
         if (history.length) f.monthlyHistory = history;
@@ -588,7 +637,7 @@ function slotRecords(fm) {
                 return {
                     id: '', name: (at < 0 ? withoutMode : withoutMode.slice(0, at)).trim(),
                     time: at < 0 ? 'any' : withoutMode.slice(at + 1).trim(),
-                    days: normalizeSlotDays(mode), action: '', dependsOn: '', mode: '', origin: index,
+                    days: normalizeSlotDays(mode), action: '', dependsOn: '', mode: '', cue: '', min: '', origin: index,
                 };
             }
             const item = sourceItem && typeof sourceItem === 'object' && !Array.isArray(sourceItem)
@@ -602,6 +651,8 @@ function slotRecords(fm) {
                 action: String(item.action ?? ''),
                 dependsOn: String(item.dependsOn ?? ''),
                 mode: normalizeSlotMode(item.mode),
+                cue: String(item.cue ?? '').trim(),
+                min: String(item.min ?? '').trim(),
                 origin: index,
             };
         });
@@ -621,6 +672,8 @@ function slotRecords(fm) {
         action: typeof actions[index] === 'string' ? actions[index] : '',
         dependsOn: typeof dependencies[index] === 'string' ? dependencies[index] : '',
         mode: '',
+        cue: '',
+        min: '',
         origin: index,
     }));
 }
@@ -639,6 +692,8 @@ function parseSlots(fm, dateKey = hrNow().format(DATE_FMT), includeAllDays = fal
                 dependsOn: record.dependsOn,
                 days: record.days,
                 mode: record.mode,
+                cue: record.cue || '',
+                min: record.min || '',
                 origin: record.origin,
             };
             if (s === 'any') return { type: 'any', name, ...m };
@@ -960,6 +1015,7 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
     let streakBest = Number(fm.streakBest);
     if (!Number.isFinite(streakBest) || streakBest < 0) streakBest = 0;
     const lastCompletedDate = fm.lastCompletedDate ?? null;
+    const graceUsed = typeof fm.graceUsed === 'string' ? fm.graceUsed : null;
     let totalCompletions = Number(fm.totalCompletions);
     if (!Number.isFinite(totalCompletions) || totalCompletions < 0) totalCompletions = 0;
     let verifiedChecks = Number(fm.verifiedChecks);
@@ -1008,7 +1064,10 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
         instanceSet, instances,   // display-only, decoded from the bitmap
         bitmapHex, bitmapEpoch,
         slotRecords: records, schedule,
-        streak: currentStreakDisplay(streakCurrent, lastCompletedDate, schedule, today),
+        streak: currentStreakDisplay(streakCurrent, lastCompletedDate, schedule, today, graceUsed),
+        graceUsed,
+        graceDay: graceGap(lastCompletedDate, schedule, today, graceUsed),
+        identity: String(fm.identity ?? '').trim(),
         streakCurrent, streakBest, lastCompletedDate, totalCompletions, verifiedChecks,
         missed: countMissedDays(schedule, lastCompletedDate, today),
         level, xp, xpNeeded: xpForLevel(level),
@@ -1060,6 +1119,7 @@ function habitPersistPayload(h, liveState) {
         streakCurrent:     liveState.streakCurrent,
         streakBest:        liveState.streakBest,
         lastCompletedDate: liveState.lastCompletedDate,
+        graceUsed:         liveState.graceUsed ?? null,
         totalCompletions:  liveState.totalCompletions,
         verifiedChecks:    liveState.verifiedChecks,
         bitmapEpoch:       liveState.bitmapEpoch,
@@ -1072,6 +1132,7 @@ function habitBackupPayload(h, liveState) {
         streakCurrent:     liveState.streakCurrent,
         streakBest:        liveState.streakBest,
         lastCompletedDate: liveState.lastCompletedDate,
+        graceUsed:         liveState.graceUsed ?? null,
         totalCompletions:  liveState.totalCompletions,
         verifiedChecks:    liveState.verifiedChecks,
         level:             liveState.level,
@@ -1109,6 +1170,7 @@ function makeLiveState(h) {
         streakCurrent:     h.streakCurrent,
         streakBest:        h.streakBest,
         lastCompletedDate: h.lastCompletedDate,
+        graceUsed:         h.graceUsed,
         totalCompletions:  h.totalCompletions,
         verifiedChecks:    h.verifiedChecks,
         bitmapHex:         h.bitmapHex,
@@ -1117,15 +1179,16 @@ function makeLiveState(h) {
 }
 
 // Apply check-in rewards to lifetime and monthly XP.
-function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0, revisionMultiplier = 1, focusMultiplier = 1) {
+function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainMultiplier = 1, comboBonus = 0, revisionMultiplier = 1, focusMultiplier = 1, minimal = false) {
+    if (minimal) { waterMultiplier = chainMultiplier = revisionMultiplier = focusMultiplier = 1; comboBonus = 0; }
     liveState.verifiedChecks = (liveState.verifiedChecks || 0) + 1;
-    const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
-    const base = xpPerPress(streak, penalty);
+    const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey, liveState.graceUsed);
+    const base = minimal ? BASE_XP : xpPerPress(streak, penalty);
     const chainBonus = base * (chainMultiplier - 1);
     const waterBonus = (base + chainBonus) * (waterMultiplier - 1);
     const revisionBonus = (base + chainBonus) * (revisionMultiplier - 1);
     const focusBonus = (base + chainBonus) * (focusMultiplier - 1);
-    const randomBonus = Math.random() < RANDOM_REWARD_CHANCE
+    const randomBonus = !minimal && Math.random() < RANDOM_REWARD_CHANCE
         ? 1 + Math.floor(Math.random() * RANDOM_REWARD_MAX_XP)
         : 0;
     const earned = base + chainBonus + waterBonus + revisionBonus + focusBonus + randomBonus + comboBonus;
@@ -1145,10 +1208,10 @@ function applyCheckin(h, liveState, penalty = false, waterMultiplier = 1, chainM
         liveState.bitmapHex   = bm.completionBitmap;
         liveState.bitmapEpoch = bm.bitmapEpoch;
     }
-    const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
+    const newStreak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey, liveState.graceUsed);
     const achievement = finished && [7, 30, 365].includes(newStreak) ? newStreak : null;
     return {
-        earned, finished, base, streakBonus: base - BASE_XP, waterBonus, revisionBonus, focusBonus, chainBonus, randomBonus, comboBonus,
+        earned, finished, minimal, base, streakBonus: base - BASE_XP, waterBonus, revisionBonus, focusBonus, chainBonus, randomBonus, comboBonus,
         leveledUp: liveState.level > previousLifetimeLevel || liveState.monthlyLevel > previousMonthlyLevel,
         achievement,
     };
@@ -1182,6 +1245,34 @@ function buildHeatmap(container, habit, weeks = 3) {
         grid.createDiv({ cls: `hr-heat ${state}`, attr: { title: `${day.format('ddd D MMM')}: ${
             { 'is-done': 'done', 'is-missed': 'missed', 'is-today': 'due today', 'is-off': 'not scheduled', 'is-future': '' }[state]}` } });
     }
+}
+
+// Completed days per identity between two dates: each one is a vote for who you're becoming.
+function identityVotes(habits, start, end) {
+    const votes = new Map();
+    habits.filter(habit => habit.identity).forEach(habit => {
+        let count = 0;
+        for (const key of habit.instanceSet) {
+            const day = moment(key, DATE_FMT);
+            if (day.isSameOrAfter(start, 'day') && day.isSameOrBefore(end, 'day')) count++;
+        }
+        votes.set(habit.identity, (votes.get(habit.identity) || 0) + count);
+    });
+    return [...votes].sort((a, b) => b[1] - a[1]);
+}
+
+function buildIdentityVotes(container, habits) {
+    const today = hrNow().startOf('day');
+    const votes = identityVotes(habits, today.clone().startOf('month'), today);
+    if (!votes.length) return;
+    const wrap = container.createDiv({ cls: 'hr-identities' });
+    wrap.createDiv({ cls: 'hr-identities-title', text: `Votes for who you're becoming · ${today.format('MMMM')}` });
+    const row = wrap.createDiv({ cls: 'hr-identities-row' });
+    votes.forEach(([identity, count]) => {
+        const chip = row.createDiv({ cls: 'hr-identity' });
+        chip.createSpan({ cls: 'hr-identity-name', text: identity });
+        chip.createSpan({ cls: 'hr-identity-count', text: String(count) });
+    });
 }
 
 // Completion rate this month up to yesterday; on the 1st, last month instead.
@@ -1318,6 +1409,7 @@ function buildCompletionRadar(container, stats) {
 
 function formatXPBreakdown(result) {
     const parts = [`base ${BASE_XP}`];
+    if (result.minimal) parts.push('2-minute version');
     if (result.streakBonus > 0) parts.push(`streak +${result.streakBonus.toFixed(1)}`);
     if (result.waterBonus > 0) parts.push(`water +${result.waterBonus.toFixed(1)}`);
     if (result.revisionBonus > 0) parts.push(`revision +${result.revisionBonus.toFixed(1)}`);
@@ -1356,6 +1448,8 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
                 + (nonNegotiable ? ' subchip-non-negotiable' : '') });
         const nameEl = chip.createEl('span', { cls: 'subchip-name', text: name });
         if (slot.name && slot.raw) chip.createEl('span', { cls: 'subchip-time', text: slot.raw });
+        const cueEl = slot.cue && !isDone ? domEl('span', 'subchip-cue') : null;
+        if (cueEl) cueEl.setText(slot.cue);
         if (nonNegotiable) {
             const marker = chip.createEl('span', { cls: 'subchip-nn-marker', text: '🎯' });
             marker.setAttribute('title', 'Non-negotiable');
@@ -1366,12 +1460,19 @@ function buildSubHabitChips(h, liveState, slots, doneSlots, onSegPress, opts = {
             nameEl.createEl('span', { cls: 'subchip-action-icon', text: actionLabel(slot.action) });
             nameEl.onclick = e => { e.stopPropagation(); runSubHabitAction(opts.app, slot.action); };
         }
+        if (cueEl) nameEl.appendChild(cueEl);
         if (isDone) {
             chip.createEl('span', { cls: 'subchip-check', text: '✓' });
         } else if (locked) {
             chip.createEl('span', { cls: 'subchip-lock', text: '🔒' });
         } else if (onSegPress && !allDone && (!opts.canPress || opts.canPress(i))) {
             const late = opts.penaltyFor?.(i) ?? false;
+            if (slot.min) {
+                const small = chip.createEl('button', { cls: 'subchip-btn subchip-min-btn' + (opts.slump ? ' is-suggested' : ''), text: '2′' });
+                small.setAttribute('aria-label', `2-minute version of ${name}: ${slot.min}`);
+                small.setAttribute('title', `2-minute version: ${slot.min} (keeps the streak, base XP only)`);
+                small.onclick = e => { e.stopPropagation(); onSegPress(i, small, e, chip, true); };
+            }
             const btn = chip.createEl('button', { cls: 'subchip-btn', text: late ? '±' : '+' });
             btn.setAttribute('aria-label', `Check in ${name}`);
             if (late) btn.setAttribute('title', 'Late: no streak bonus');
@@ -1412,6 +1513,10 @@ function buildCompactRow(h, liveState, opts = {}) {
         title.createEl('span', { cls: 'habit-focus-badge', text: `×${FOCUS_MULTIPLIER}`,
             attr: { title: `Needs attention: ${FOCUS_MULTIPLIER}× XP today`, 'aria-label': `Needs attention, ${FOCUS_MULTIPLIER} times XP today` } });
     }
+    if (h.graceDay && !allDone) {
+        title.createEl('span', { cls: 'habit-grace-badge', text: 'don’t miss twice',
+            attr: { title: `Missed ${moment(h.graceDay, DATE_FMT).format('ddd D MMM')}. Do it today to keep the ${h.streak}-day streak.` } });
+    }
 
     const total    = h.timesPerDay;
     const done     = liveState.slotsDoneToday.length;
@@ -1431,7 +1536,7 @@ function buildCompactRow(h, liveState, opts = {}) {
             if (isDone)       segEl.textContent = '✓';
             else if (done > 0) segEl.textContent = `${done}/${total}`;
             else {
-                const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey);
+                const streak = currentStreakDisplay(liveState.streakCurrent, liveState.lastCompletedDate, h.schedule, h.todayKey, liveState.graceUsed);
                 segEl.textContent = streak > 0 ? `+${streak}🔥` : '＋';
             }
         }
@@ -1589,6 +1694,8 @@ class HabitDashboardView extends ItemView {
         });
         const notes = [];
         if (best) notes.push(`Best habit: ${best.habit.icon} ${best.habit.label} (${Math.round(best.rate * 100)}%)`);
+        const votes = identityVotes(habits, start, end).filter(([, count]) => count > 0);
+        if (votes.length) notes.push(`Votes cast: ${votes.map(([identity, count]) => `${identity} ${count}`).join(' · ')}`);
         if (earned > 0) notes.push(`${Math.round(MONTHLY_CARRYOVER * 100)}% of last month's XP carried into ${today.format('MMMM')}.`);
         notes.forEach(text => card.createEl('p', { cls: 'hr-recap-note', text }));
     }
@@ -1661,6 +1768,7 @@ class HabitDashboardView extends ItemView {
         const stats = habits.map(habit => ({ habit, ...rateBetween(habit, today.clone().startOf('month'),
             habit.instanceSet.has(today.format(DATE_FMT)) ? today : today.clone().subtract(1, 'day')) }));
         buildLifetimeLevel(container, habits);
+        buildIdentityVotes(container, habits);
 
         container.createEl('h3', { cls: 'hr-stats-heading', text: 'Habit completion' });
         if (stats.length < 3) {
@@ -1759,7 +1867,7 @@ class HabitDashboardView extends ItemView {
         if (chainedAfter) entry.setAttribute('title', `Chained after ${chainedAfter.label}`);
         const gateFor = idx => fullSlotGate(h, h.slots[idx], idx, doneSlots, s, this._doneSubHabitKeys);
 
-        const pressSlot = async (idx, segEl, e, host) => {
+        const pressSlot = async (idx, segEl, e, host, minimal = false) => {
             if (this._pressingMap.get(h.file.path)) return;
             const slot = h.slots[idx];
             if (!slot) return;
@@ -1769,7 +1877,7 @@ class HabitDashboardView extends ItemView {
             if (!allowed) return;
             liveState.slotsDoneToday.push(key);
             doneSlots.add(key);
-            await this._press(h, liveState, segEl, e, host, penalty, chainMultiplier(slot, idx), slot.name);
+            await this._press(h, liveState, segEl, e, host, penalty, chainMultiplier(slot, idx), slot.name, minimal);
             render();
         };
 
@@ -1789,13 +1897,15 @@ class HabitDashboardView extends ItemView {
             });
             if (windDown) row.setAttribute('title', 'Wind-down habit: can be checked in during cooldown');
             entry.appendChild(row);
-            if (!allDone && (h.slots.length > 1 || (h.slots[0]?.name && h.slots[0].name !== h.label))) {
+            if (!allDone && (h.slots.length > 1 || (h.slots[0]?.name && h.slots[0].name !== h.label)
+                || h.slots.some(slot => slot.min || slot.cue))) {
                 entry.appendChild(buildSubHabitChips(h, liveState, h.slots, doneSlots, pressSlot, {
                     penaltyFor: idx => gateFor(idx).penalty,
                     app: this.app,
                     nonNegotiables: s.nonNegotiables,
                     globalDoneKeys: this._doneSubHabitKeys,
                     canPress: idx => gateFor(idx).allowed,
+                    slump: _cooldownPaused,
                 }));
             }
         };
@@ -1845,7 +1955,7 @@ class HabitDashboardView extends ItemView {
         });
     }
 
-    async _press(h, liveState, segEl, e, host, penalty = false, extraMult = 1, slotName = '') {
+    async _press(h, liveState, segEl, e, host, penalty = false, extraMult = 1, slotName = '', minimal = false) {
         if (this._pressingMap.get(h.file.path)) return;
         this._pressingMap.set(h.file.path, true);
         try {
@@ -1854,7 +1964,7 @@ class HabitDashboardView extends ItemView {
             before.slotsDoneToday = before.slotsDoneToday.slice(0, -1);
             const isFinishing = liveState.slotsDoneToday.length >= h.timesPerDay;
             const comboBonus = this.plugin._dailyComboBonus(h.file.path, h.todayKey, isFinishing);
-            const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus, this.plugin._revisionMultiplier(), this.plugin._focusMultiplier(h));
+            const reward = applyCheckin(h, liveState, penalty, this.plugin._waterMultiplier(), extraMult, comboBonus, this.plugin._revisionMultiplier(), this.plugin._focusMultiplier(h), minimal);
             const { earned } = reward;
             spawnXPToast(host ?? segEl, `+${earned.toFixed(1)} XP`);
             spawnPulse(e.clientX, e.clientY);
@@ -1873,6 +1983,7 @@ class HabitDashboardView extends ItemView {
             }
             if (persisted) {
                 const details = [formatXPBreakdown(reward)];
+                if (h.identity) details.push(`+1 vote · ${h.identity}`);
                 if (reward.achievement) details.push(`🏅 ${reward.achievement}-day streak milestone!`);
                 this.plugin._notifyCheckin(`${h.label} · ${slotName || 'check-in'}`, details.join(' · '),
                     () => this.plugin._undoCheckin(h, before, reward.finished), xpBarData(before, liveState, earned));
@@ -2217,6 +2328,7 @@ class AllHabitsEditorModal extends Modal {
         this.sectionsEl.empty();
         this.editors = [];
         this._saveStates = new Map();
+        this._identities = [...new Set(frontmatters.map(fm => String(fm.identity ?? '').trim()).filter(Boolean))].sort();
         this.files.forEach((file, index) => this._buildSection(file, true, chainOptions, frontmatters[index]));
         this.updateSaveStatus();
     }
@@ -2234,6 +2346,28 @@ class AllHabitsEditorModal extends Modal {
         else if (states.includes('pending')) text = 'Unsaved changes…';
         this.saveStatus.setText(text);
     }
+    _buildIdentity(body, file, fm) {
+        const row = body.createEl('label', { cls: 'habit-subedit-chain habit-subedit-identity' });
+        row.createEl('span', { text: 'I am a…' });
+        const listId = `hr-identities-${this.files.indexOf(file)}`;
+        const input = row.createEl('input', { attr: { type: 'text', placeholder: 'identity (e.g. reader, athlete)', list: listId } });
+        const list = row.createEl('datalist', { attr: { id: listId } });
+        (this._identities || []).forEach(value => { list.createEl('option').value = value; });
+        input.value = String(fm.identity ?? '');
+        let timer = null;
+        input.oninput = () => {
+            clearTimeout(timer);
+            this.setSaveState(file, 'pending');
+            timer = setTimeout(async () => {
+                const value = input.value.trim().toLowerCase();
+                const ok = await safeProcessFrontMatter(this.app, file, f => {
+                    if (value) f.identity = value; else delete f.identity;
+                });
+                this.setSaveState(file, ok ? 'saved' : 'error');
+                if (ok) this.onSaved?.();
+            }, 600);
+        };
+    }
     _buildSection(file, openByDefault, chainOptions, fm) {
         const title = fm.title || file.basename;
 
@@ -2241,6 +2375,7 @@ class AllHabitsEditorModal extends Modal {
         if (openByDefault) details.setAttribute('open', '');
         details.createEl('summary', { text: `${fm.icon || '❓'} ${title}` });
         const body = details.createEl('div', { cls: 'habit-subedit-section-body' });
+        this._buildIdentity(body, file, fm);
 
         const editor = new SubHabitEditor(this.app, this.plugin, file, body, () => this.onSaved?.(), chainOptions, fm, state => this.setSaveState(file, state));
         this.editors.push(editor);
@@ -2280,6 +2415,8 @@ class SubHabitEditor {
                 dependsOn: s.dependsOn || '',
                 days: normalizeSlotDays(s.days),
                 mode: normalizeSlotMode(s.mode),
+                cue: s.cue || '',
+                min: s.min || '',
             };
         });
 
@@ -2305,6 +2442,8 @@ class SubHabitEditor {
                 actionValue: '',
                 dependsOn: '',
                 mode: '',
+                cue: '',
+                min: '',
             });
             this.render();
             this.queueAutosave();
@@ -2354,9 +2493,18 @@ class SubHabitEditor {
         };
         const options = el.createEl('details', { cls: 'habit-subedit-extra' });
         const optionsSummary = options.createEl('summary');
-        const summarize = () => optionsSummary.setText('Schedule, actions and chain'
-            + (row.mode === 'term' ? ' · term only' : row.mode === 'break' ? ' · break only' : ''));
+        const summarize = () => optionsSummary.setText('Schedule, cue, actions and chain'
+            + (row.mode === 'term' ? ' · term only' : row.mode === 'break' ? ' · break only' : '')
+            + (row.min ? ' · 2′' : ''));
         summarize();
+        [['cue', 'Cue', 'After I… / where (e.g. after coffee, at my desk)'],
+            ['min', '2-minute version', 'The smallest version (e.g. read 1 page)']].forEach(([field, label, placeholder]) => {
+            const line = options.createEl('label', { cls: 'habit-subedit-chain habit-subedit-text' });
+            line.createEl('span', { text: label });
+            const input = line.createEl('input', { attr: { type: 'text', placeholder } });
+            input.value = row[field] || '';
+            input.oninput = () => { row[field] = input.value; summarize(); this.queueAutosave(); };
+        });
         const days = options.createEl('div', { cls: 'habit-subedit-days' });
         const dayInputs = [];
         WEEK_DAYS.forEach(day => {
@@ -2658,6 +2806,19 @@ class HabitRadarPlugin extends Plugin {
             callback: () => this._openQuickCheckin(),
         });
         this.addCommand({
+            id: 'reflect-on-habit',
+            name: 'Reflect on habit…',
+            callback: () => this._openReflectionPicker(),
+        });
+        this.addCommand({
+            id: 'weekly-review',
+            name: 'Create weekly review',
+            callback: () => this._createWeeklyReview().catch(error => {
+                console.error('[HabitRadar] weekly review failed:', error);
+                new Notice('Habit Radar: could not create the weekly review.');
+            }),
+        });
+        this.addCommand({
             id: 'add-water',
             name: 'Add water',
             callback: () => this._addWater(),
@@ -2669,6 +2830,7 @@ class HabitRadarPlugin extends Plugin {
         });
         this.registerObsidianProtocolHandler('habit-radar', async params => {
             if (!params.habit) {
+                if (params.open === '1') { await this._openDashboard(); return; }
                 new Notice('Habit Radar: protocol URL requires a habit parameter.');
                 return;
             }
@@ -2925,6 +3087,11 @@ class HabitRadarPlugin extends Plugin {
     }
 
     async _recordAchievementEvidence(habit, liveState, reward) {
+        if (liveState.graceRestored) {
+            delete liveState.graceRestored;
+            await this.reportStreakRestored(`grace:${habit.file.path}:${habit.todayKey}`)
+                .catch(error => console.error('[HabitRadar] could not record grace day:', error));
+        }
         const evidence = this.runState.achievementEvidence;
         const previousWaterDates = [...evidence.waterBonusDates];
         const previousNonNegotiableDates = Object.fromEntries(
@@ -3391,7 +3558,8 @@ class HabitRadarPlugin extends Plugin {
             this._refreshDashboards();
             const label = slot.name ? `${h.label} · ${slot.name}` : h.label;
             const progress = finished ? '✓' : `${liveState.slotsDoneToday.length}/${h.timesPerDay}`;
-            const milestone = reward.achievement ? ` · 🏅 ${reward.achievement}-day streak` : '';
+            const milestone = (h.identity ? ` · +1 vote · ${h.identity}` : '')
+                + (reward.achievement ? ` · 🏅 ${reward.achievement}-day streak` : '');
             this._notifyCheckin(`${h.icon} ${label}`, `${formatXPBreakdown(reward)} · ${progress}${milestone}`,
                 () => this._undoCheckin(h, before, finished), xpBarData(before, liveState, earned));
             return true;
@@ -3446,6 +3614,8 @@ class HabitRadarPlugin extends Plugin {
                 ? `${row.actionType}:${row.actionValue}` : '',
             dependsOn: row.time.trim().toLowerCase() === 'chain' ? row.dependsOn : '',
             mode: row.mode,
+            cue: String(row.cue || '').trim(),
+            min: String(row.min || '').trim(),
         }));
 
         const existingSlots = await this.listAllSubHabits();
@@ -3964,6 +4134,7 @@ class HabitRadarPlugin extends Plugin {
             const tags = [];
             if (nn.has(`${c.h.file.path}::${c.slot.id}`) || nn.has(`${c.h.file.path}::${c.idx}`)) tags.push('non-negotiable');
             if (c.slot.type === 'point' || c.slot.type === 'range') tags.push(c.slot.raw);
+            if (c.slot.cue) tags.push(c.slot.cue);
             if (c.penalty) tags.push('outside window, no streak bonus');
             return { ...c, text: `${c.h.icon} ${c.h.label} · ${c.name}${tags.length ? ` (${tags.join(', ')})` : ''}` };
         });
@@ -3979,6 +4150,165 @@ class HabitRadarPlugin extends Plugin {
                 new Notice('Habit Radar: could not check in.');
             });
         }).open();
+    }
+
+    // ── Reflection and weekly review ───────────────────────────────
+    async _openReflectionPicker() {
+        await this.metadataReady;
+        const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
+        if (!habits.length) { new Notice('Habit Radar: no habits found.'); return; }
+        const items = habits
+            .sort((a, b) => a.label.localeCompare(b.label))
+            .map(h => ({ h, text: `${h.icon} ${h.label}` }));
+        const modal = new QuickCheckinModal(this.app, items, item => this._createReflection(item.h).catch(error => {
+            console.error('[HabitRadar] reflection note failed:', error);
+            new Notice('Habit Radar: could not create the reflection note.');
+        }));
+        modal.setPlaceholder('Reflect on which habit?');
+        modal.open();
+    }
+
+    async _ensureFolder(folder) {
+        const path = normalizeVaultPath(folder);
+        if (!path || this.app.vault.getAbstractFileByPath(path)) return path;
+        await this.app.vault.createFolder(path).catch(() => {});
+        return path;
+    }
+
+    async _openOrCreate(path, content) {
+        let file = this.app.vault.getAbstractFileByPath(path);
+        if (!file) file = await this.app.vault.create(path, content);
+        await this.app.workspace.getLeaf(true).openFile(file);
+        return file;
+    }
+
+    async _createReflection(h) {
+        const today = hrNow();
+        const folder = await this._ensureFolder(this.settings.reflectionFolder || 'Reflections');
+        const name = `${today.format(DATE_FMT)} ${h.label}`.replace(/[\\/:*?"<>|#^[\]]/g, '');
+        const path = `${folder ? `${folder}/` : ''}${name}.md`;
+        const link = h.file.path.replace(/\.md$/i, '');
+        const month = rateBetween(h, today.clone().startOf('month'), today.clone().subtract(1, 'day'));
+        const lines = [
+            '---',
+            'habitReflection: true',
+            `habit: "[[${link}|${h.label}]]"`,
+            `date: ${today.format(DATE_FMT)}`,
+            '---',
+            `# ${h.icon} ${h.label}: reflection`,
+            '',
+            `Streak ${h.streak} · best ${h.streakBest} · this month ${month.completed}/${month.scheduled} days`
+                + (h.identity ? ` · identity: ${h.identity}` : ''),
+            '',
+            '## What made it easy?',
+            '',
+            '## What got in the way?',
+            '',
+            '## One change to make it more obvious, attractive, easy or satisfying',
+            '',
+        ];
+        await this._openOrCreate(path, lines.join('\n'));
+    }
+
+    _weekRange(now = hrNow()) {
+        const start = now.clone().startOf('isoWeek');
+        return { start, end: start.clone().endOf('isoWeek').startOf('day'), key: now.format('GGGG-[W]WW') };
+    }
+
+    _weeklyReviewPath(key) {
+        const folder = normalizeVaultPath(this.settings.reviewFolder || 'Reviews');
+        return `${folder ? `${folder}/` : ''}${key}.md`;
+    }
+
+    async _createWeeklyReview() {
+        await this.metadataReady;
+        const habits = await loadHabits(this.app, this.settings.habitFolder, this.habitBackups);
+        const today = hrNow().startOf('day');
+        const { start, end, key } = this._weekRange(today);
+        const path = this._weeklyReviewPath(key);
+        if (this.app.vault.getAbstractFileByPath(path)) { await this._openOrCreate(path, ''); return; }
+        await this._ensureFolder(this.settings.reviewFolder || 'Reviews');
+        const last = moment.min(today, end);
+        const rows = habits.map(h => ({ h, ...rateBetween(h, start, last) }))
+            .filter(row => row.scheduled > 0)
+            .sort((a, b) => b.rate - a.rate);
+        const scheduled = rows.reduce((sum, row) => sum + row.scheduled, 0);
+        const completed = rows.reduce((sum, row) => sum + row.completed, 0);
+        const rate = scheduled ? Math.round(completed / scheduled * 100) : 0;
+        let perfect = 0;
+        for (let day = start.clone(); day.isSameOrBefore(last, 'day'); day.add(1, 'day')) {
+            const due = habits.filter(h => habitScheduledOn(h, day));
+            if (due.length && due.every(h => h.instanceSet.has(day.format(DATE_FMT)))) perfect++;
+        }
+        const graceDays = habits.filter(h => h.graceUsed && !moment(h.graceUsed, DATE_FMT).isBefore(start, 'day'));
+        const focus = habits.find(h => h.file.path === this._focusHabitPath(habits));
+        const votes = identityVotes(habits, start, last).filter(([, count]) => count > 0);
+        const lines = [
+            '---',
+            'weeklyReview: true',
+            `week: ${key}`,
+            '---',
+            `# Week ${start.format('W')} review · ${start.format('D MMM')} – ${end.format('D MMM YYYY')}`,
+            '',
+            '| Habit | Done | Rate |',
+            '| --- | --- | --- |',
+            ...rows.map(row => `| ${row.h.icon} [[${row.h.file.path.replace(/\.md$/i, '')}\\|${row.h.label}]] | ${row.completed}/${row.scheduled} | ${Math.round(row.rate * 100)}% |`),
+            '',
+            `**Overall:** ${completed}/${scheduled} (${rate}%) · perfect days ${perfect}`
+                + (graceDays.length ? ` · grace days used: ${graceDays.map(h => h.label).join(', ')}` : ''),
+            ...(focus ? [`**Focus habit:** ${focus.icon} ${focus.label}`] : []),
+            ...(votes.length ? [`**Votes:** ${votes.map(([identity, count]) => `${identity} ${count}`).join(' · ')}`] : []),
+            '',
+            '## What worked?',
+            '',
+            '## What got in the way?',
+            '',
+            '## One change for next week',
+            '',
+        ];
+        await this._openOrCreate(path, lines.join('\n'));
+        this.runState.weeklyReviewDone = key;
+        await this._saveAll();
+        await this._appendJournalLine({ week: key, rate, perfect, review: path.replace(/\.md$/i, '') })
+            .catch(error => {
+                console.error('[HabitRadar] journal line failed:', error);
+                new Notice('Habit Radar: review created, but the journal line could not be added.');
+            });
+    }
+
+    // Adds one line to the one-line journal file for today, if a journal path is set.
+    async _appendJournalLine(values) {
+        const template = String(this.settings.journalPath || '').trim();
+        if (!template) return;
+        const now = hrNow();
+        const parts = template.split('/');
+        const fileName = now.format(parts.pop());
+        let path = normalizeVaultPath([...parts, fileName].join('/'));
+        if (!/\.md$/i.test(path)) path += '.md';
+        const line = String(this.settings.journalLine || DEFAULT_SETTINGS.journalLine)
+            .replace(/\{(\w+)\}/g, (match, name) => name === 'date' ? now.format(DATE_FMT) : String(values[name] ?? match));
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (file) {
+            await this.app.vault.process(file, text => text.includes(line) ? text : `${text.replace(/\s*$/, '')}\n${line}\n`);
+            return;
+        }
+        const folder = path.split('/').slice(0, -1).join('/');
+        if (folder) await this._ensureFolder(folder);
+        await this.app.vault.create(path, `${line}\n`);
+    }
+
+    // Sunday from 18:00, once per week, until the review exists.
+    _nudgeWeeklyReview() {
+        const now = hrNow();
+        if (now.isoWeekday() !== 7 || now.hours() < 18) return false;
+        const { key } = this._weekRange(now);
+        if (this.runState.weeklyReviewNudged === key || this.runState.weeklyReviewDone === key) return false;
+        this.runState.weeklyReviewNudged = key;
+        if (this.app.vault.getAbstractFileByPath(this._weeklyReviewPath(key))) return true;
+        this._showNudge(['🗓️ Weekly review', 'A quick look back at this week\'s habits.'], [
+            { text: 'Create review', run: () => this._createWeeklyReview() },
+        ], 20000);
+        return true;
     }
 
     _showNudge(lines, actions, timeout = 10000) {
@@ -4025,6 +4355,7 @@ class HabitRadarPlugin extends Plugin {
         let changed = false;
         if (this.settings.remindersEnabled) changed = this._remindDueSlots(habits, today) || changed;
         if (this.settings.atRiskWarningsEnabled) changed = this._warnAtRisk(habits, today) || changed;
+        if (this.settings.weeklyReviewReminder) changed = this._nudgeWeeklyReview() || changed;
         if (changed) await this._saveAll();
     }
 
@@ -4043,7 +4374,8 @@ class HabitRadarPlugin extends Plugin {
         const openDashboard = { text: 'Open dashboard', run: () => this._openDashboard() };
         if (due.length <= 2) {
             due.forEach(c => this._showNudge(
-                [`⏰ ${c.h.icon} ${c.h.label} · ${c.name}`, `Its window is open now (${c.slot.raw}).`],
+                [`⏰ ${c.h.icon} ${c.h.label} · ${c.name}`,
+                    c.slot.cue ? `${c.slot.raw} · ${c.slot.cue} → ${c.name}` : `Its window is open now (${c.slot.raw}).`],
                 [{ text: 'Check in', run: () => this._checkinSlotById(c.h.file.path, c.slot.id) }, openDashboard],
             ));
         } else {
@@ -4510,6 +4842,34 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     this.plugin.settings.openDashboardOnStartup = value;
                     await this.plugin.saveSettings();
                 }));
+
+        const review = this.section('review', 'Reflection and review', st.journalPath ? 'Journal linked' : 'Reflections and weekly reviews');
+        const textSetting = (name, desc, key, placeholder, after) => new Setting(review)
+            .setName(name)
+            .setDesc(desc)
+            .addText(text => text
+                .setPlaceholder(placeholder)
+                .setValue(String(st[key] ?? ''))
+                .onChange(async value => {
+                    st[key] = value.trim();
+                    await this.plugin.saveSettings();
+                    after?.();
+                }));
+        textSetting('Reflection folder', 'Where "Reflect on habit…" creates notes. They count toward the Scribe and Loremaster achievements.',
+            'reflectionFolder', 'Reflections');
+        textSetting('Weekly review folder', 'Where "Create weekly review" saves notes, named like 2026-W52.', 'reviewFolder', 'Reviews');
+        new Setting(review)
+            .setName('Weekly review reminder')
+            .setDesc('On Sunday from 18:00, show a notice with a button that creates the review.')
+            .addToggle(toggle => toggle
+                .setValue(st.weeklyReviewReminder !== false)
+                .onChange(async value => {
+                    st.weeklyReviewReminder = value;
+                    await this.plugin.saveSettings();
+                }));
+        textSetting('One-line journal file', 'Journal note to add a summary line to after each weekly review. Folders are literal and the file name is a date format, e.g. Journal/YYYY-MM-DD. Leave empty to turn off.',
+            'journalPath', 'Journal/YYYY-MM-DD');
+        textSetting('Journal line', 'Placeholders: {date}, {week}, {rate}, {perfect}, {review}.', 'journalLine', DEFAULT_SETTINGS.journalLine);
 
         const water = this.section('water', 'Water', st.waterEnabled ? 'On' : 'Off');
         new Setting(water)

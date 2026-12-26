@@ -1527,3 +1527,54 @@ body .hra-desc { font-size: var(--hr-fs-m); }
 .hr-recap-stat strong { color: var(--hr-text); font-size: 18px; font-weight: 800; }
 .hr-recap-stat span { color: var(--hr-text-muted); font-size: 10px; }
 .hr-recap-note { margin: 8px 0 0; color: var(--hr-text-muted); font-size: var(--hr-fs-s); }
+
+/* Atomic Habits: cue, 2-minute version, grace day, identity */
+.subchip-cue {
+  display: block;
+  margin-top: 1px;
+  color: var(--hr-text-faint);
+  font-size: var(--hr-fs-s);
+  font-weight: 500;
+  white-space: normal;
+}
+.subchip-btn.subchip-min-btn {
+  background: transparent;
+  border: 1px solid var(--hr-accent);
+  color: var(--hr-accent);
+}
+.subchip-btn.subchip-min-btn.is-suggested {
+  background: color-mix(in srgb, var(--hr-accent) 22%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hr-accent) 30%, transparent);
+}
+.habit-grace-badge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 2px 6px;
+  background: color-mix(in srgb, #e9a23b 20%, transparent);
+  color: #e9a23b;
+  font-size: var(--hr-fs-s);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.habit-subedit-text input,
+.habit-subedit-identity input { flex: 1; min-width: 0; }
+.habit-subedit-identity { margin: 0 0 8px; }
+.hr-identities { margin: 12px 0 4px; }
+.hr-identities-title {
+  margin-bottom: 6px;
+  color: var(--hr-text-muted);
+  font-size: var(--hr-fs-s);
+  font-weight: 600;
+}
+.hr-identities-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.hr-identity {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--hr-track);
+  font-size: var(--hr-fs-m);
+}
+.hr-identity-name { font-weight: 600; text-transform: capitalize; }
+.hr-identity-count { color: var(--hr-accent); font-weight: 800; font-variant-numeric: tabular-nums; }
