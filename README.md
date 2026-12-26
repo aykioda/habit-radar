@@ -28,6 +28,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 - Term break mode: a separate set of sub-habits for school or university breaks, switched on manually or by scheduled dates, with a tinted background so it's obvious which set is active.
 - Evening cooldown pauses automatically during a slump (no fully completed day in the past week) and returns once a full day is completed.
 - A protocol URL for checking in from external shortcuts or widgets.
+- Tools based on *Atomic Habits*: never miss twice (one forgiven missed day), a 2-minute version of each sub-habit, identity votes, cues (implementation intentions), reflection notes and a weekly review. See [Atomic Habits tools](#atomic-habits-tools).
 
 ## Installation
 
@@ -46,7 +47,16 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Run **Open Statistics and Achievement Progress** from the command palette to view habit performance, monthly levels, and achievement progress.
 4. Optionally configure water tracking, cooldown times, and non-negotiable sub-habits in plugin settings. Habit Radar uses the device's local timezone. Toggle Flex Mode from the **Toggle Flex Mode** command.
 
-Settings are grouped into foldable sections: Habits, Sub-habits, Reminders, Water, Revision, Daily notes (shown when water or revision is on), and Automation. Water and revision show their options only when enabled. Use the **Edit sub-habits (all habits)** command (or **Open editor** under **Sub-habits**) to select any combination of days for each sub-habit; changes autosave, and a single status at the bottom of the editor reports save state. Set its time to `chain` and select **Chain after** to make it wait for a sub-habit in another habit.
+Settings are grouped into foldable sections: Habits, Sub-habits, Term break, Reminders, Reflection and review, Water, Revision, Daily notes (shown when water or revision is on), and Automation. Water and revision show their options only when enabled. Use the **Edit sub-habits (all habits)** command, **Open editor** under **Sub-habits**, or right-click (long-press on touch screens) a habit on the dashboard and choose **Edit sub-habits**. Changes autosave, and one status line at the bottom reports save state.
+
+The editor shows each habit as a column; on a phone, swipe sideways between them. The top of each column holds the habit's icon, name and identity (**I am a…**). Each sub-habit is one line summarising its schedule, such as `07:30 · Weekdays · "after coffee" · 2′`. Tap it to edit:
+
+- **When:** **Any time**, **At** a time, **Between** two times, or **After…** another sub-habit (the previous one in the same habit, or one in another habit). Pick days with the day buttons or the **Every day**, **Weekdays** and **Weekends** presets.
+- **Make it easier:** the cue and the 2-minute version.
+- **On tap:** open a website or note, or run a command, when the sub-habit's name is tapped on the dashboard.
+- **Advanced:** term or break only, and whether it's one of your (up to three) non-negotiables.
+
+Reorder sub-habits by dragging the ⠿ handle; on iOS, use the ↑ and ↓ buttons.
 
 On desktop, **Daily Python script** can be set to a vault-relative or absolute `.py` path. The configured file runs once per day when the vault is open; **Run now** tests it immediately. Set **Python executable** if your interpreter is not available as `python3`.
 
@@ -72,23 +82,17 @@ subHabits: [Read @07:30, Journal]
 ---
 ```
 
-Times after `@` are optional; without one, the sub-habit is available any time. For separate weekday/weekend routines, or for actions and cross-habit prerequisites, use structured entries:
+Times after `@` are optional; without one, the sub-habit is available any time. When a habit note is loaded, Habit Radar rewrites its sub-habits as one line each:
 
 ```yaml
 subHabits:
-  - name: Read
-    time: 07:30
-    days: weekdays
-  - name: Long walk
-    time: chain
-    days: weekends
+  - Read | 07:30 | weekdays | term | cue: after coffee | 2min: 1 page | #slot-a1
+  - Long walk | chain | weekends | after: habits/Gym.md::slot-c3 | #slot-b2
 ```
 
-Add `mode: term` or `mode: break` to make a sub-habit term-only or break-only; without `mode` it's active in both (see [Term break mode](#term-break-mode)).
+The name comes first, then only the parts that differ from the defaults: the time (`07:30`, `07:00-08:00` or `chain`; omitted for any time), the days (`weekdays`, `weekends` or names such as `Mon, Wed`; omitted for every day), `term` or `break`, and `cue:`, `2min:`, `tap:` (the action) and `after:` (a sub-habit in another habit). The `#…` at the end is the sub-habit's stable ID. A `|` inside a value is written as `\|`. The sub-habit editor writes this format for you.
 
-`days` can be day names such as `Mon, Wed, Fri`, or `weekdays` or `weekends`. Lists of weekday numbers from `0` (Sunday) through `6` (Saturday) are also accepted and are converted to names when the note is loaded. Omit `days` for every day, and omit `time` for any time. The editor also accepts time ranges such as `07:00-08:00`. Existing notes using `plannedTime`, `subAction`, and the parallel arrays remain supported; saving them in the editor consolidates them into `subHabits` entries. Habit Radar maintains XP, streak, completion, and slot IDs automatically.
-
-When a habit note is loaded, older parallel-array sub-habit fields are automatically consolidated into the structured `subHabits` format above. Existing sub-habit IDs, completion progress, actions, and chain prerequisites are preserved.
+Older formats are still read and converted when the note loads: the short strings above, structured entries (`name:`, `time:`, `days:` …), and the `plannedTime`/`subAction` parallel arrays. IDs, today's progress, actions and chain prerequisites are kept.
 
 Habit Radar also keeps habit frontmatter compact: default-valued properties (such as an all-days `target`), empty monthly history, expired daily slot markers, and daily XP older than yesterday are omitted. Monthly history is stored as one line per month, such as `2026-11 Lv4 8.3xp`. Defaults are supplied when the note is read, so the dashboard and tracking behavior are unchanged. Non-default progress, history, and stable sub-habit IDs remain in the note.
 
@@ -103,6 +107,8 @@ Habit Radar also keeps habit frontmatter compact: default-valued properties (suc
 - **Add water** — add the configured water amount to today's daily note.
 - **Add revision score** — record a score and, for missed marks, log topics and corrections.
 - **Re-check achievements now** — re-evaluate achievement progress.
+- **Reflect on habit…** — pick a habit and create a reflection note for it.
+- **Create weekly review** — create (or open) this week's review note.
 
 ## Term break mode
 
@@ -165,9 +171,46 @@ The page opens with a large **Lifetime level** bar showing the XP to the next le
 
 Each day, the scheduled habit with the lowest completion rate so far this month (up to yesterday; on the 1st, last month) becomes the focus habit. Its check-ins earn 1.5× their base and chain XP for the rest of the day, shown as **focus +X** in the check-in breakdown. The dashboard marks it with a **×1.5** badge. It's chosen once a day, so it doesn't switch mid-day as you catch up.
 
+## Atomic Habits tools
+
+**Never miss twice.** Missing one scheduled day doesn't break a streak if you complete the next scheduled day. The dashboard marks a habit that's relying on this with a **don't miss twice** badge. Two misses in a row reset the streak. A habit can be forgiven at most once every 7 scheduled days, recorded as `graceUsed` in its note. Using a forgiven day unlocks the Phoenix achievement.
+
+**2-minute version.** Under **Make it easier** in the sub-habit editor, set a **2-minute** version (for example, *read 1 page*), saved as `min`. The sub-habit then gets a **2′** button next to its check-in button. It completes the sub-habit and keeps the streak, but earns base XP only, with no streak, water, revision, chain, focus, combo or random bonus. During a slump the 2′ button is highlighted.
+
+**Cue.** Set a **Cue** for a sub-habit, such as *after coffee, at my desk*, saved as `cue`. It's shown under the sub-habit's name until it's done, in its reminder, and in **Check in habit…**.
+
+**Identity.** In the sub-habit editor, set **I am a…** for each habit, for example *reader* or *athlete*. It's saved as `identity`, and several habits can share one. Each completed day is a vote for that identity. Check-in notifications show **+1 vote · reader**, the Statistics page lists this month's votes per identity, and the monthly recap and weekly review include them.
+
+**Reflection.** **Reflect on habit…** creates a note in the reflection folder (default `Reflections`) with `habitReflection: true` and a link to the habit, so it counts toward the Scribe and Loremaster achievements.
+
+**Weekly review.** **Create weekly review** creates a note such as `Reviews/2026-W52.md`. It contains each habit's completed and scheduled days for the week, overall rate, perfect days, forgiven days, the focus habit and identity votes, followed by three prompts. On Sunday from 18:00 a notice offers to create it; this can be turned off under **Settings → Reflection and review**.
+
+**One Line a Day.** If the [One Line a Day](https://github.com/aykioda/oneline-journal) plugin is enabled, the weekly review includes a **Journal** section with that week's morning and evening lines, with ⭐ on highlighted days. Turn it off with **Include One Line a Day** under **Settings → Reflection and review**.
+
+## For other plugins
+
+Habit Radar exposes a small API at `app.plugins.plugins['habit-radar'].api`:
+
+- `getDailyCompletion(dates)` takes one `YYYY-MM-DD` date or a list of them and resolves to `{ [date]: { scheduled, completed, percent } }`, the same numbers as the dashboard's daily completion ring. One Line a Day uses it to record `habit-completion`.
+
 ## Protocol URL
 
 Use `obsidian://habit-radar?habit=<habit-name>` to check in the first sub-habit of a matching habit. Add `sub=<name-or-1-based-index>` to select a sub-habit, or `open=1` to reveal the dashboard after the check-in.
+
+`obsidian://habit-radar?open=1` on its own opens the dashboard without checking anything in.
+
+### Location reminders on iOS
+
+Obsidian plugins can't track location or send notifications while Obsidian is closed, so use an iOS Shortcuts automation:
+
+1. In **Shortcuts → Automation**, tap **+** and choose **Arrive** (or **Leave**).
+2. Choose the location, set **Time Range** to the hours you want (for example 06:00–09:00), and choose **Run Immediately**.
+3. Add an action:
+   - **Show Notification** with text such as *Gym: warm up*, for a reminder only. Tapping it opens Shortcuts, not Obsidian.
+   - **Open URLs** with `obsidian://habit-radar?open=1` to open the dashboard when you arrive.
+   - **Open URLs** with `obsidian://habit-radar?habit=Gym&sub=Warm%20up` to check the sub-habit in automatically when you arrive.
+
+If the phone is locked when the automation runs, iOS shows a notification to tap before it opens Obsidian.
 
 ## Updates and changes
 
