@@ -5,7 +5,7 @@ Habit Radar is an Obsidian plugin for tracking daily habits through a dashboard,
 ## Features
 
 - Daily dashboard in the left sidebar with cooldown-aware check-ins; while cooldown is active, habit cards are hidden, cooldown settings are locked, and daily completion rings compare today with yesterday and a week ago.
-- Separate Statistics and Achievement Progress page, opened with a command, with a lifetime level bar (tap it for each habit's share of the XP), a habit-completion radar (with each habit's best streak and total reps), and an achievement shelf.
+- Separate full-width Statistics and Achievement Progress page, opened with a command, with a level emblem and career totals (tap **XP by habit** for each habit's share), a level for each **I am…** category, a habit-completion radar (with each habit's best streak and total reps), and an achievement shelf.
 - Popup notifications for unlocked achievements and saved check-ins.
 - A daily focus habit: the scheduled habit with the lowest completion rate this month earns 1.5× XP on its check-ins today.
 - Synced achievement progress for verified water-bonus days, non-negotiable streaks, vault activity, and habit reflections.
@@ -47,9 +47,9 @@ Restart or reload Obsidian, then enable **Habit Radar** under **Settings → Com
 3. Open **Open Habit Dashboard** from the command palette or the ribbon icon. The dashboard opens in the left sidebar and shows non-negotiable progress and today's scheduled habits. Run **Open Statistics and Achievement Progress** from the command palette to view habit performance, monthly levels, and achievement progress.
 4. Optionally configure water tracking, cooldown times, and non-negotiable sub-habits in plugin settings. Habit Radar uses the device's local timezone. Toggle Flex Mode from the **Toggle Flex Mode** command.
 
-Settings are grouped into foldable sections: Habits, Sub-habits, Term break, Reminders, Reflection and review, Water, Revision, Daily notes (shown when water or revision is on), and Automation. Water and revision show their options only when enabled. Use the **Edit sub-habits (all habits)** command, **Open editor** under **Sub-habits**, or right-click (long-press on touch screens) a habit on the dashboard and choose **Edit sub-habits**. Changes autosave, and one status line at the bottom reports save state.
+Settings are grouped into foldable sections: Habits, Sub-habits, Term break, Reminders, Reflection and review, One Line a Day (shown only when that plugin is enabled), Water, Revision, Daily notes (shown when water or revision is on), and Automation. Water and revision show their options only when enabled. Use the **Edit sub-habits (all habits)** command, **Open editor** under **Sub-habits**, or right-click (long-press on touch screens) a habit on the dashboard and choose **Edit sub-habits**. Changes autosave, and one status line at the bottom reports save state.
 
-The editor shows each habit as a column; on a phone, swipe sideways between them. The top of each column holds the habit's icon, name and identity (**I am a…**). Each sub-habit is one line summarising its schedule, such as `07:30 · Weekdays · "after coffee" · 2′`. Tap it to edit:
+The editor shows each habit as a column; on a phone, swipe sideways between them. The top of each column holds the habit's icon, name and category (**I am** Health, Karma or Skill). Each sub-habit is one line summarising its schedule, such as `07:30 · Weekdays · "after coffee" · 2′`. Tap it to edit:
 
 - **When:** **Any time**, **At** a time, **Between** two times, or **After…** another sub-habit (the previous one in the same habit, or one in another habit). Pick days with the day buttons or the **Every day**, **Weekdays** and **Weekends** presets.
 - **Make it easier:** the cue and the 2-minute version.
@@ -142,7 +142,7 @@ XP water bonuses scale with the logged amount relative to **Water scale**, and a
 
 ## Revision score tracking
 
-Turn on **Enable revision score bonus** in the **Revision** settings section to show a revision tracker on the dashboard, laid out like the water tracker (marks scored/completed, multiplier, progress bar and a **+marks** button). Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. The score bonus multiplier is `1 + scored / completed` (for example, scoring 8 of 10 marks gives `1.8×`); no bonus applies until marks are recorded as completed.
+Turn on **Enable revision score bonus** in the **Revision** settings section to show a revision tracker on the dashboard, laid out like the water tracker (marks scored/completed, XP bonus, progress bar and a **+marks** button). Use **Add revision score** or the dashboard button to enter the marks scored and total marks for a revision session. Results are added to today's totals, and scored marks cannot exceed completed marks. Each correct mark adds 1% to the XP of every check-in that day, on top of the other bonuses, with no cap: 34 correct marks gives +34%, and 120 gives +120%.
 
 When a score is incomplete, the form asks for one subject for the whole session, then a row per mistake: a topic, a mistake type (knowledge, wrong term, method, misread or timing) and the correction. Add rows with **+ Add mistake**. Subjects are the folders that **Revision error log path** points to, and topics are a drop-down of the Markdown notes in that subject's `notes` folder; the last subject used is preselected. The log path is set only in the **Revision** settings section and defaults to `subjects/{subjectName}/error log.md`, so each subject has its own log. The plugin checks the log's table format before changing the score, appends rows against the latest file contents, and saves the score last. If a log update partially succeeds, retrying skips rows already present.
 
@@ -163,7 +163,9 @@ The Statistics and Achievement Progress page shows achievements as a scrollable 
 
 ## Statistics page
 
-The page opens with a large **Lifetime level** bar showing the XP to the next level and this month's level. Tap it to list how much lifetime XP each habit has contributed.
+The page uses the full width of its tab: two columns on a wide screen, one on a phone. It opens with a level emblem whose ring fills towards the next level, the XP to the next level, this month's level and tiles for total reps, check-ins, best streak, the top current streak and the number of habits. Tap **XP by habit** to list how much lifetime XP each habit has contributed. Below it, **I am…** shows a level for Health, Karma and Skill, worked out from the total lifetime XP of the habits in each, with this month's votes.
+
+When the page opens, panels slide in one after another, numbers count up, bars and the level ring fill, the completion radar grows from the centre and achievements pop in. Refreshes after a check-in don't replay the animation, and none of it plays when the system's reduced-motion setting is on.
 
 **Habit completion** is a radar chart with one axis per habit, showing this month's completion rate as a percentage (days before a habit's note existed aren't counted, and today counts once it's done). The two previous months are drawn behind it as fainter dashed shapes, so you can see which habits are improving. Tap a habit's name to show a heatmap of its last 3 weeks in the panel to the right of the radar (one column per week, Monday to Sunday): filled squares are completed days, red-tinted squares are missed scheduled days, faded squares are days it wasn't scheduled, and today is outlined. Tap the name again to clear it. The heatmap shows whether a day was fully completed; the number of sub-habits done isn't stored for past days. The radar needs at least three habits.
 
@@ -179,13 +181,15 @@ Each day, the scheduled habit with the lowest completion rate so far this month 
 
 **Cue.** Set a **Cue** for a sub-habit, such as *after coffee, at my desk*, saved as `cue`. It's shown under the sub-habit's name until it's done, in its reminder, and in **Check in habit…**.
 
-**Identity.** In the sub-habit editor, set **I am a…** for each habit, for example *reader* or *athlete*. It's saved as `identity`, and several habits can share one. Each completed day is a vote for that identity. Check-in notifications show **+1 vote · reader**, the Statistics page lists this month's votes per identity, and the monthly recap and weekly review include them.
+**Identity.** In the sub-habit editor, pick **I am** Health, Karma or Skill for each habit (tap it again to clear). It's saved as `identity: health`, `karma` or `skill`, and several habits can share one. Each completed day is a vote for that category. Check-in notifications show **+1 vote · Health**, the Statistics page shows a level and this month's votes per category, and the monthly recap and weekly review include the votes. Other values left from older versions stay in the note but are ignored.
 
 **Reflection.** **Reflect on habit…** creates a note in the reflection folder (default `Reflections`) with `habitReflection: true` and a link to the habit, so it counts toward the Scribe and Loremaster achievements.
 
 **Weekly review.** **Create weekly review** creates a note such as `Reviews/2026-W52.md`. It contains each habit's completed and scheduled days for the week, overall rate, perfect days, forgiven days, the focus habit and identity votes, followed by three prompts. On Sunday from 18:00 a notice offers to create it; this can be turned off under **Settings → Reflection and review**.
 
-**One Line a Day.** If the [One Line a Day](https://github.com/aykioda/oneline-journal) plugin is enabled, the weekly review includes a **Journal** section with that week's morning and evening lines, with ⭐ on highlighted days. Turn it off with **Include One Line a Day** under **Settings → Reflection and review**.
+**One Line a Day.** If the [One Line a Day](https://github.com/aykioda/oneline-journal) plugin is enabled, the weekly review includes a **Journal** section with that week's morning and evening lines, with ⭐ on highlighted days. Turn it off with **Include in weekly reviews** under **Settings → One Line a Day**.
+
+**Morning line first.** While One Line a Day is enabled, check-ins stay locked each day until that day's morning line is written. The dashboard shows a banner with a **Write** button that opens One Line a Day's morning prompt, and a check-in from the dashboard, the **Check in habit…** command, a reminder or a link shows the same prompt instead. Check-ins unlock as soon as the line is saved. Turn this off with **Morning line before check-ins** under **Settings → One Line a Day**. Without One Line a Day, nothing that depends on it is active and its settings are hidden.
 
 ## For other plugins
 
