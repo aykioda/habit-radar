@@ -61,6 +61,7 @@ const DEFAULT_SETTINGS = {
     reviewFolder: 'Reviews',
     weeklyReviewReminder: true,
     includeJournalInReview: true,
+    requireMorningLine: true,
 };
 
 /* ── Required frontmatter defaults ──────────────────────────── */
@@ -1112,7 +1113,7 @@ async function loadHabitData(app, file, backups, dateKey = hrNow().format(DATE_F
         streak: currentStreakDisplay(streakCurrent, lastCompletedDate, schedule, today, graceUsed),
         graceUsed,
         graceDay: graceGap(lastCompletedDate, schedule, today, graceUsed),
-        identity: String(fm.identity ?? '').trim(),
+        identity: identityKey(fm.identity),
         streakCurrent, streakBest, lastCompletedDate, totalCompletions, verifiedChecks,
         level, xp, xpNeeded: xpForLevel(level),
         monthlyLevel, monthlyXp, monthlyXpNeeded: xpForLevel(monthlyLevel), monthKey,
@@ -1289,6 +1290,17 @@ function buildHeatmap(container, habit, weeks = 3) {
     }
 }
 
+const IDENTITIES = {
+    health: { label: 'Health', icon: '❤️' },
+    karma:  { label: 'Karma',  icon: '☯️' },
+    skill:  { label: 'Skill',  icon: '🧠' },
+};
+const identityKey = value => {
+    const key = String(value ?? '').trim().toLowerCase();
+    return IDENTITIES[key] ? key : '';
+};
+const identityLabel = key => IDENTITIES[key]?.label ?? '';
+
 // Completed days per identity between two dates: each one is a vote for who you're becoming.
 function identityVotes(habits, start, end) {
     const votes = new Map();
@@ -1298,22 +1310,33 @@ function identityVotes(habits, start, end) {
             const day = moment(key, DATE_FMT);
             if (day.isSameOrAfter(start, 'day') && day.isSameOrBefore(end, 'day')) count++;
         }
-        votes.set(habit.identity, (votes.get(habit.identity) || 0) + count);
+        const label = identityLabel(habit.identity);
+        votes.set(label, (votes.get(label) || 0) + count);
     });
     return [...votes].sort((a, b) => b[1] - a[1]);
 }
 
-function buildIdentityVotes(container, habits) {
+// One level per 'I am…' category, pooled from the lifetime XP of its habits.
+function buildIdentityLevels(container, habits) {
+    const wrap = container.createDiv({ cls: 'hr-panel hr-identity-levels hr-reveal' });
+    wrap.createDiv({ cls: 'hr-panel-title', text: 'I am…' });
     const today = hrNow().startOf('day');
-    const votes = identityVotes(habits, today.clone().startOf('month'), today);
-    if (!votes.length) return;
-    const wrap = container.createDiv({ cls: 'hr-identities' });
-    wrap.createDiv({ cls: 'hr-identities-title', text: `Votes for who you're becoming · ${today.format('MMMM')}` });
-    const row = wrap.createDiv({ cls: 'hr-identities-row' });
-    votes.forEach(([identity, count]) => {
-        const chip = row.createDiv({ cls: 'hr-identity' });
-        chip.createSpan({ cls: 'hr-identity-name', text: identity });
-        chip.createSpan({ cls: 'hr-identity-count', text: String(count) });
+    const votes = new Map(identityVotes(habits, today.clone().startOf('month'), today));
+    Object.entries(IDENTITIES).forEach(([key, { label, icon }]) => {
+        const members = habits.filter(habit => habit.identity === key);
+        const stat = pooledLevel(members, 'xp', 'level');
+        const card = wrap.createDiv({ cls: `hr-identity-card hr-identity-${key}` + (members.length ? '' : ' is-empty') });
+        card.createDiv({ cls: 'hr-identity-icon', text: icon });
+        const body = card.createDiv('hr-identity-body');
+        const head = body.createDiv('hr-identity-head');
+        head.createSpan({ cls: 'hr-identity-name', text: label });
+        const level = head.createSpan({ cls: 'hr-identity-level' });
+        level.createSpan({ text: 'Lv ' });
+        level.createSpan({ cls: 'hr-count', text: String(stat.level), attr: { 'data-count': String(stat.level) } });
+        body.createDiv('hr-bar').createDiv({ cls: 'hr-bar-fill', attr: { 'data-width': (stat.xp / stat.xpNeeded * 100).toFixed(1) } });
+        body.createDiv({ cls: 'hr-identity-foot', text: members.length
+            ? `${members.map(habit => habit.icon).join(' ')} · ${votes.get(label) || 0} votes in ${today.format('MMMM')}`
+            : 'No habits yet. Pick this in a habit\'s "I am" field.' });
     });
 }
 
@@ -1372,34 +1395,98 @@ function packXp(f) {
     }
 }
 
-// Large lifetime level bar; tapping it lists how much XP each habit contributed.
-function buildLifetimeLevel(container, habits) {
+const countEl = (parent, value, cls = '') => parent.createSpan({ cls: `hr-count ${cls}`.trim(), text: Number(value).toLocaleString(),
+    attr: { 'data-count': String(value) } });
+
+// Level emblem, XP bar and career totals; tapping "XP by habit" lists each habit's share.
+function buildStatsHero(container, habits) {
     const lifetime = calcOverallLevel(habits);
     const monthly = calcOverallMonthlyLevel(habits);
-    const card = container.createEl('button', { cls: 'hr-lifetime', attr: { type: 'button', 'aria-expanded': 'false' } });
-    const head = card.createDiv('hr-lifetime-head');
-    head.createSpan({ cls: 'hr-lifetime-label', text: 'Lifetime level' });
-    head.createSpan({ cls: 'hr-lifetime-level', text: `Lv ${lifetime.level}` });
-    card.createDiv('hr-lifetime-track').createDiv({ attr: { style: `width:${(lifetime.xp / lifetime.xpNeeded * 100).toFixed(1)}%` } });
-    const foot = card.createDiv('hr-lifetime-foot');
-    foot.createSpan({ text: `${lifetime.xp} / ${lifetime.xpNeeded} XP to Lv ${lifetime.level + 1}` });
-    foot.createSpan({ text: `${hrNow().format('MMMM')} Lv ${monthly.level}` });
-    const list = container.createDiv('hr-lifetime-breakdown');
+    const progress = lifetime.xp / lifetime.xpNeeded * 100;
+    const hero = container.createDiv({ cls: 'hr-panel hr-hero hr-reveal' });
+    const emblem = hero.createDiv({ cls: 'hr-emblem', attr: { 'data-ring': progress.toFixed(1) } });
+    const core = emblem.createDiv('hr-emblem-core');
+    core.createSpan({ cls: 'hr-emblem-label', text: 'Level' });
+    countEl(core, lifetime.level, 'hr-emblem-level');
+
+    const info = hero.createDiv('hr-hero-info');
+    info.createDiv({ cls: 'hr-panel-title', text: 'Lifetime level' });
+    const xpLine = info.createDiv('hr-hero-xp');
+    countEl(xpLine, lifetime.xp);
+    xpLine.appendText(` / ${lifetime.xpNeeded.toLocaleString()} XP to Lv ${lifetime.level + 1}`);
+    info.createDiv('hr-bar hr-bar-lg').createDiv({ cls: 'hr-bar-fill', attr: { 'data-width': progress.toFixed(1) } });
+    const month = info.createDiv('hr-hero-month');
+    month.appendText(`${hrNow().format('MMMM')} · Lv `);
+    countEl(month, monthly.level);
+
+    const tiles = hero.createDiv('hr-tiles');
+    [
+        ['Reps', habits.reduce((total, habit) => total + (habit.totalCompletions || 0), 0)],
+        ['Check-ins', habits.reduce((total, habit) => total + (habit.verifiedChecks || 0), 0)],
+        ['Best streak', Math.max(0, ...habits.map(habit => habit.streakBest || 0))],
+        ['Top streak now', Math.max(0, ...habits.map(habit => habit.streak || 0))],
+        ['Habits', habits.length],
+    ].forEach(([label, value]) => {
+        const tile = tiles.createDiv('hr-tile');
+        countEl(tile, value, 'hr-tile-value');
+        tile.createSpan({ cls: 'hr-tile-label', text: label });
+    });
+
+    const toggle = hero.createEl('button', { cls: 'hr-hero-toggle', text: 'XP by habit', attr: { type: 'button', 'aria-expanded': 'false' } });
+    const list = hero.createDiv('hr-lifetime-breakdown');
     list.hide();
-    const shares = habits.map(habit => ({ habit, xp: totalXp(habit.level, habit.xp) })).sort((a, b) => b.xp - a.xp);
+    const shares = habits.map(habit => ({ habit, xp: totalXp(habit.level, habit.xp) })).sort((x, y) => y.xp - x.xp);
     const sum = shares.reduce((total, item) => total + item.xp, 0) || 1;
     const max = Math.max(1, ...shares.map(item => item.xp));
     shares.forEach(({ habit, xp }) => {
         const row = list.createDiv('hr-lifetime-row');
         row.createSpan({ cls: 'hr-lifetime-name', text: `${habit.icon} ${habit.label}` });
-        row.createDiv('hr-lifetime-share').createDiv({ attr: { style: `width:${(xp / max * 100).toFixed(1)}%` } });
+        row.createDiv('hr-bar').createDiv({ cls: 'hr-bar-fill', attr: { style: `width:${(xp / max * 100).toFixed(1)}%` } });
         row.createSpan({ cls: 'hr-lifetime-xp', text: `${Math.round(xp)} XP · ${Math.round(xp / sum * 100)}%` });
     });
-    card.addEventListener('click', () => {
-        const open = card.getAttribute('aria-expanded') !== 'true';
-        card.setAttribute('aria-expanded', String(open));
+    toggle.addEventListener('click', () => {
+        const open = toggle.getAttribute('aria-expanded') !== 'true';
+        toggle.setAttribute('aria-expanded', String(open));
         list.toggle(open);
     });
+}
+
+// Count-ups, filling bars and staggered reveals; final values at once when not animating.
+function runStatsMotion(root, animate) {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const play = animate && !reduce;
+    root.toggleClass('hr-animate', !!play);
+    root.querySelectorAll('.hr-reveal').forEach((el, i) => el.style.setProperty('--hr-i', String(i)));
+    root.querySelectorAll('.hr-trophy').forEach((el, i) => el.style.setProperty('--hr-j', String(Math.min(i, 16))));
+    const bars = [...root.querySelectorAll('[data-width]')];
+    const counts = [...root.querySelectorAll('[data-count]')];
+    const rings = [...root.querySelectorAll('[data-ring]')];
+    const finish = () => {
+        bars.forEach(bar => { bar.style.width = `${bar.dataset.width}%`; });
+        counts.forEach(el => { el.textContent = Number(el.dataset.count).toLocaleString(); });
+        rings.forEach(el => el.style.setProperty('--hr-ring', el.dataset.ring));
+    };
+    if (!play) { finish(); return; }
+    bars.forEach(bar => { bar.style.width = '0%'; });
+    counts.forEach(el => { el.textContent = '0'; });
+    rings.forEach(el => el.style.setProperty('--hr-ring', '0'));
+    const start = performance.now() + 250, duration = 1100;
+    const ease = t => 1 - (1 - t) ** 3;
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        bars.forEach(bar => { bar.style.width = `${bar.dataset.width}%`; });
+    }));
+    const step = now => {
+        if (!root.isConnected) return;
+        const t = Math.max(0, Math.min(1, (now - start) / duration));
+        const k = ease(t);
+        counts.forEach(el => {
+            const target = Number(el.dataset.count);
+            el.textContent = (Number.isInteger(target) ? Math.round(target * k) : Math.round(target * k * 10) / 10).toLocaleString();
+        });
+        rings.forEach(el => el.style.setProperty('--hr-ring', String(Number(el.dataset.ring) * k)));
+        if (t < 1) window.requestAnimationFrame(step); else finish();
+    };
+    window.requestAnimationFrame(step);
 }
 
 // One axis per habit: this month's completion rate, with the two previous months as ghost shapes.
@@ -1668,6 +1755,12 @@ class HabitDashboardView extends ItemView {
         }
         const today = hrNow();
         const scheduled = habits.filter(h => h.todayActive);
+        if (this.plugin._morningLineMissing()) {
+            const lock = scroll.createEl('button', { cls: 'habit-morning-lock', attr: { type: 'button' } });
+            lock.createSpan({ text: '☀ Write this morning\'s line to unlock check-ins' });
+            lock.createSpan({ cls: 'habit-morning-lock-go', text: 'Write' });
+            lock.onclick = () => this.plugin._writeMorningLine();
+        }
         this._buildNonNegotiableSummary(scroll, habits);
         if (s.waterEnabled) this._buildWaterCard(scroll);
         if (s.revisionEnabled) this._buildRevisionCard(scroll);
@@ -1823,14 +1916,15 @@ class HabitDashboardView extends ItemView {
         // Today only counts once it's done, so an unfinished day doesn't lower the rate.
         const stats = habits.map(habit => ({ habit, ...rateBetween(habit, today.clone().startOf('month'),
             habit.instanceSet.has(today.format(DATE_FMT)) ? today : today.clone().subtract(1, 'day')) }));
-        buildLifetimeLevel(container, habits);
-        buildIdentityVotes(container, habits);
+        buildStatsHero(container, habits);
+        buildIdentityLevels(container, habits);
 
-        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Habit completion' });
+        const panel = container.createDiv({ cls: 'hr-panel hr-radar-panel hr-reveal' });
+        panel.createDiv({ cls: 'hr-panel-title', text: 'Habit completion' });
         if (stats.length < 3) {
-            container.createEl('p', { cls: 'hr-stats-empty', text: 'The completion radar needs at least three habits.' });
+            panel.createEl('p', { cls: 'hr-stats-empty', text: 'The completion radar needs at least three habits.' });
         } else {
-            buildCompletionRadar(container, stats);
+            buildCompletionRadar(panel, stats);
         }
     }
 
@@ -1895,7 +1989,7 @@ class HabitDashboardView extends ItemView {
         const heading = tracker.createEl('div', { cls: 'hr-widget-heading' });
         heading.setAttribute('aria-label', 'Revision score tracker');
         heading.createEl('strong', { text: `${revision.scored}/${revision.completed} marks` });
-        heading.createEl('span', { text: `×${revision.mult.toFixed(2)}` });
+        heading.createEl('span', { text: `+${Math.round((revision.mult - 1) * 100)}% XP` });
         heading.setAttribute('title', `${percentage.toFixed(0)}% of completed marks scored`);
         const content = tracker.createEl('div', { cls: 'hr-water-content' });
         content.createEl('div', { cls: 'hr-widget-progress' })
@@ -1925,6 +2019,7 @@ class HabitDashboardView extends ItemView {
 
         const pressSlot = async (idx, segEl, e, host, minimal = false) => {
             if (this._pressingMap.get(h.file.path)) return;
+            if (this.plugin._checkinLocked()) return;
             const slot = h.slots[idx];
             if (!slot) return;
             const key = slotKey(slot, idx);
@@ -2077,7 +2172,7 @@ class HabitDashboardView extends ItemView {
             }
             if (persisted) {
                 const details = [formatXPBreakdown(reward)];
-                if (h.identity) details.push(`+1 vote · ${h.identity}`);
+                if (h.identity) details.push(`+1 vote · ${identityLabel(h.identity)}`);
                 if (reward.achievement) details.push(`🏅 ${reward.achievement}-day streak milestone!`);
                 this.plugin._notifyCheckin(`${h.label} · ${slotName || 'check-in'}`, details.join(' · '),
                     () => this.plugin._undoCheckin(h, before, reward.finished), xpBarData(before, liveState, earned));
@@ -2096,7 +2191,7 @@ class HabitProgressView extends ItemView {
     getViewType() { return VIEW_TYPE_PROGRESS; }
     getDisplayText() { return 'Habit Progress'; }
     getIcon() { return 'bar-chart-3'; }
-    async onOpen() { this.refresh(); }
+    async onOpen() { this._animateNext = true; this.refresh(); }
     refresh() {
         this._render().catch(error => {
             console.error('[HabitRadar] progress page refresh failed:', error);
@@ -2112,23 +2207,29 @@ class HabitProgressView extends ItemView {
         const habits = await loadHabits(this.app, this.plugin.settings.habitFolder, this.plugin.habitBackups);
         if (sequence !== this._renderSequence) return;
         const scroll = document.createElement('div');
-        scroll.className = 'habit-progress-scroll';
-        scroll.createEl('h2', { text: 'Statistics' });
+        scroll.className = 'habit-progress-scroll hr-stats-page';
+        const title = scroll.createDiv({ cls: 'hr-stats-title hr-reveal' });
+        title.createEl('h2', { text: 'Statistics' });
+        title.createSpan({ text: hrNow().format('dddd D MMMM YYYY') });
         HabitDashboardView.prototype._buildStatistics.call(this, scroll, habits);
         await this._buildAchievementProgress(scroll, sequence);
         if (sequence !== this._renderSequence) return;
+        const animate = this._animateNext;
+        this._animateNext = false;
         const scrollTop = root.scrollTop;
         root.empty();
         this.plugin._applyBreakTint(root);
         root.appendChild(scroll);
-        root.scrollTop = scrollTop;
+        root.scrollTop = animate ? 0 : scrollTop;
+        runStatsMotion(scroll, animate);
     }
     async _buildAchievementProgress(container, sequence) {
         const ach = this.plugin.achievements;
         const [vault, snapshot] = ach
             ? await Promise.all([ach.readVault(), this.plugin.buildAchievementSnapshot()]) : [null, null];
         if (sequence !== this._renderSequence) return;
-        container.createEl('h3', { cls: 'hr-stats-heading', text: 'Achievements' });
+        container = container.createDiv({ cls: 'hr-panel hr-ach-panel hr-reveal' });
+        container.createDiv({ cls: 'hr-panel-title', text: 'Achievements' });
         if (!ach || !snapshot || !vault) {
             container.createEl('p', { cls: 'hr-stats-empty', text: 'Achievement progress is unavailable.' });
             return;
@@ -2423,9 +2524,6 @@ class AllHabitsEditorModal extends Modal {
         this.columnsEl.empty();
         this.editors = [];
         this._saveStates = new Map();
-        this._identities = [...new Set(frontmatters.map(fm => String(fm.identity ?? '').trim()).filter(Boolean))].sort();
-        const identityList = this.contentEl.createEl('datalist', { attr: { id: 'hr-identities' } });
-        this._identities.forEach(value => { identityList.createEl('option').value = value; });
         this.files.forEach((file, index) => this._buildColumn(file, chainOptions, frontmatters[index]));
         this.updateSaveStatus();
         const focused = this.columnsEl.querySelector('.hr-col.is-focused');
@@ -2469,11 +2567,25 @@ class AllHabitsEditorModal extends Modal {
         const top = head.createDiv({ cls: 'hr-col-title' });
         top.appendChild(field('icon', 'hr-col-icon', 'Icon', String(fm.icon || '')));
         top.appendChild(field('title', 'hr-col-name', 'Habit name', String(fm.title || file.basename)));
-        const identity = head.createEl('label', { cls: 'hr-col-identity' });
-        identity.createSpan({ text: 'I am a' });
-        const input = field('identity', '', 'reader, athlete…', String(fm.identity ?? ''), v => v.trim().toLowerCase());
-        input.setAttribute('list', 'hr-identities');
-        identity.appendChild(input);
+        const identity = head.createDiv({ cls: 'hr-col-identity' });
+        identity.createSpan({ text: 'I am' });
+        const seg = identity.createDiv({ cls: 'hr-seg', attr: { role: 'group', 'aria-label': 'I am' } });
+        let current = identityKey(fm.identity);
+        const buttons = Object.entries(IDENTITIES).map(([key, { label, icon }]) => {
+            const button = seg.createEl('button', { cls: 'hr-seg-btn', text: `${icon} ${label}`, attr: { type: 'button' } });
+            button.onclick = async () => {
+                current = current === key ? '' : key;
+                buttons.forEach(([k, b]) => { b.toggleClass('is-active', k === current); b.setAttribute('aria-pressed', String(k === current)); });
+                this.setSaveState(file, 'saving');
+                const ok = await safeProcessFrontMatter(this.app, file, f => {
+                    if (current) f.identity = current; else delete f.identity;
+                });
+                this.setSaveState(file, ok ? 'saved' : 'error');
+                if (ok) this.onSaved?.();
+            };
+            return [key, button];
+        });
+        buttons.forEach(([k, b]) => { b.toggleClass('is-active', k === current); b.setAttribute('aria-pressed', String(k === current)); });
     }
     _buildColumn(file, chainOptions, fm) {
         const col = this.columnsEl.createDiv({ cls: 'hr-col' + (file.path === this.focusPath ? ' is-focused' : '') });
@@ -3041,6 +3153,7 @@ class HabitRadarPlugin extends Plugin {
             version: 1,
             getDailyCompletion: dates => this._dailyCompletion(dates),
         };
+        this.app.workspace.onLayoutReady(() => { if (this._oneLine()) this._refreshDashboards(); });
         this.app.workspace.onLayoutReady(() => this._shortenSlotIds().catch(error => {
             console.error('[HabitRadar] could not shorten sub-habit IDs:', error);
         }));
@@ -3051,6 +3164,7 @@ class HabitRadarPlugin extends Plugin {
 
     onunload() {
         window.clearTimeout(this._refreshTimer);
+        this._oneLineUnsubscribe?.();
         this.achievements?.unload();
         this.statusBarItem?.remove();
         this.app.workspace.detachLeavesOfType(VIEW_TYPE_DASHBOARD);
@@ -3488,7 +3602,7 @@ class HabitRadarPlugin extends Plugin {
             await leaf.setViewState({ type: VIEW_TYPE_PROGRESS, active: true });
         }
         workspace.revealLeaf(leaf);
-        if (leaf.view instanceof HabitProgressView) await leaf.view._render();
+        if (leaf.view instanceof HabitProgressView) { leaf.view._animateNext = true; await leaf.view._render(); }
     }
 
     // Re-render every open dashboard (e.g. after a headless widget check-in).
@@ -3713,6 +3827,7 @@ class HabitRadarPlugin extends Plugin {
 
     async _performCheckin(habits, h, idx, penalty = false) {
         const slot = h.slots[idx] ?? h.slots[0] ?? { type: 'any' };
+        if (this._checkinLocked()) return false;
 
         if (this._widgetGuard.has(h.file.path)) return false;
         this._widgetGuard.add(h.file.path);
@@ -3766,7 +3881,7 @@ class HabitRadarPlugin extends Plugin {
             this._refreshDashboards();
             const label = slot.name ? `${h.label} · ${slot.name}` : h.label;
             const progress = finished ? '✓' : `${liveState.slotsDoneToday.length}/${h.timesPerDay}`;
-            const milestone = (h.identity ? ` · +1 vote · ${h.identity}` : '')
+            const milestone = (h.identity ? ` · +1 vote · ${identityLabel(h.identity)}` : '')
                 + (reward.achievement ? ` · 🏅 ${reward.achievement}-day streak` : '');
             this._notifyCheckin(`${h.icon} ${label}`, `${formatXPBreakdown(reward)} · ${progress}${milestone}`,
                 () => this._undoCheckin(h, before, finished), xpBarData(before, liveState, earned));
@@ -4203,7 +4318,7 @@ class HabitRadarPlugin extends Plugin {
                 }
             }
         }
-        const mult = completed > 0 ? 1 + scored / completed : 1;
+        const mult = 1 + scored / 100;
         if (completed > 0 && scored > completed) {
             invalid = true;
             const warningKey = `${path}:${scoredProperty}:${completedProperty}:score-exceeds-total`;
@@ -4215,6 +4330,42 @@ class HabitRadarPlugin extends Plugin {
         }
         return { active: mult > 1 && !invalid, scored, completed, mult: invalid ? 1 : mult, invalid };
     }
+    // One Line a Day is a separate plugin; everything that uses it is off unless it's enabled.
+    _oneLine() {
+        const plugin = this.app.plugins?.plugins?.['one-line-a-day'];
+        if (!plugin?.store || typeof plugin.store.get !== 'function') return null;
+        if (this._oneLineStore !== plugin.store && typeof plugin.store.subscribe === 'function') {
+            this._oneLineUnsubscribe?.();
+            this._oneLineStore = plugin.store;
+            let locked = null;
+            const check = () => {
+                const now = this._morningLineMissing();
+                if (now !== locked) { locked = now; this._refreshDashboards(); }
+            };
+            const offs = [plugin.store.subscribe(check), plugin.store.onReady?.(check)];
+            this._oneLineUnsubscribe = () => offs.forEach(off => off?.());
+        }
+        return plugin;
+    }
+    _morningLineMissing() {
+        if (this.settings.requireMorningLine === false) return false;
+        const plugin = this._oneLine();
+        if (!plugin || plugin.store.ready === false) return false;
+        const date = typeof plugin.today === 'function' ? plugin.today() : hrNow().format(DATE_FMT);
+        return !String(plugin.store.get(date)?.morning ?? '').trim();
+    }
+    _writeMorningLine() {
+        this.app.commands.executeCommandById('one-line-a-day:write-morning');
+    }
+    // True (after telling the user) when check-ins are locked until the morning line is written.
+    _checkinLocked() {
+        if (!this._morningLineMissing()) return false;
+        this._showNudge(['☀ Morning line first', 'Write this morning\'s line in One Line a Day to unlock check-ins.'], [
+            { text: 'Write morning line', run: () => this._writeMorningLine() },
+        ], 8000);
+        return true;
+    }
+
     _revisionMultiplier() {
         return this.settings.revisionEnabled ? this._revisionStatus().mult : 1;
     }
@@ -4469,7 +4620,7 @@ class HabitRadarPlugin extends Plugin {
             `# ${h.icon} ${h.label}: reflection`,
             '',
             `Streak ${h.streak} · best ${h.streakBest} · ${h.totalCompletions} reps · this month ${month.completed}/${month.scheduled} days`
-                + (h.identity ? ` · identity: ${h.identity}` : ''),
+                + (h.identity ? ` · I am: ${identityLabel(h.identity)}` : ''),
             '',
             '## What made it easy?',
             '',
@@ -4548,7 +4699,7 @@ class HabitRadarPlugin extends Plugin {
     // Morning and evening lines from the One Line a Day plugin, if it's enabled.
     _journalDays(start, end) {
         if (this.settings.includeJournalInReview === false) return [];
-        const store = this.app.plugins?.plugins?.['one-line-a-day']?.store;
+        const store = this._oneLine()?.store;
         if (!store?.ready || typeof store.get !== 'function') return [];
         const days = [];
         for (let day = start.clone(); day.isSameOrBefore(end, 'day'); day.add(1, 'day')) {
@@ -5120,15 +5271,29 @@ class HabitRadarSettingTab extends PluginSettingTab {
                     st.weeklyReviewReminder = value;
                     await this.plugin.saveSettings();
                 }));
-        new Setting(review)
-            .setName('Include One Line a Day')
-            .setDesc('Add the week\'s morning and evening lines and highlights from the One Line a Day plugin to the weekly review, when that plugin is enabled.')
-            .addToggle(toggle => toggle
-                .setValue(st.includeJournalInReview !== false)
-                .onChange(async value => {
-                    st.includeJournalInReview = value;
-                    await this.plugin.saveSettings();
-                }));
+
+        if (this.plugin._oneLine()) {
+            const oneLine = this.section('oneline', 'One Line a Day', st.requireMorningLine !== false ? 'Morning line required' : 'Linked');
+            new Setting(oneLine)
+                .setName('Morning line before check-ins')
+                .setDesc('Check-ins stay locked each day until this morning\'s line is written in One Line a Day.')
+                .addToggle(toggle => toggle
+                    .setValue(st.requireMorningLine !== false)
+                    .onChange(async value => {
+                        st.requireMorningLine = value;
+                        await this.plugin.saveSettings();
+                        this.plugin._refreshDashboards();
+                    }));
+            new Setting(oneLine)
+                .setName('Include in weekly reviews')
+                .setDesc('Add the week\'s morning and evening lines and highlights to the weekly review.')
+                .addToggle(toggle => toggle
+                    .setValue(st.includeJournalInReview !== false)
+                    .onChange(async value => {
+                        st.includeJournalInReview = value;
+                        await this.plugin.saveSettings();
+                    }));
+        }
 
         const water = this.section('water', 'Water', st.waterEnabled ? 'On' : 'Off');
         new Setting(water)
@@ -5163,7 +5328,7 @@ class HabitRadarSettingTab extends PluginSettingTab {
         const revision = this.section('revision', 'Revision', st.revisionEnabled ? 'On' : 'Off');
         new Setting(revision)
             .setName('Enable revision score bonus')
-            .setDesc('Use marks scored compared with marks completed in the daily note to increase XP.')
+            .setDesc('Each correct mark in today\'s daily note adds 1% to the XP of every check-in that day.')
             .addToggle(toggle => toggle
                 .setValue(this.plugin.settings.revisionEnabled)
                 .onChange(async value => {
